@@ -1,0 +1,1502 @@
+/* =============================================================
+ * Corsi 记忆跨度 —— 渲染 / 输入层（浏览器原型）
+ * 依赖：core.js（window.Corsi）
+ * ============================================================= */
+(function () {
+  'use strict';
+
+  // 真机部分基础库没有 window 全局（开发者工具里有）；这里做一个安全别名
+  const G = (typeof window !== 'undefined') ? window
+    : (typeof globalThis !== 'undefined' ? globalThis
+      : (typeof GameGlobal !== 'undefined' ? GameGlobal : this));
+  const C = G.Corsi;
+  // 浏览器靠 document 取画布；小游戏没有 DOM，用平台层预创建的屏幕画布
+  const canvas = (typeof document !== 'undefined' && document && typeof document.getElementById === 'function')
+    ? document.getElementById('game')
+    : (G.__screenCanvas || null);
+  if (!canvas) throw new Error('找不到画布：既没有 document.getElementById，也没有 __screenCanvas');
+  const ctx = canvas.getContext('2d');
+
+  /* ---------------- 平台能力（微信小游戏 / 浏览器） ---------------- */
+  const hasWx = typeof wx !== 'undefined' && wx;
+
+  /** 点错时的触感反馈：小游戏用 wx.vibrateShort，浏览器用 navigator.vibrate */
+  function vibrateError() {
+    try {
+      if (hasWx && typeof wx.vibrateShort === 'function') {
+        wx.vibrateShort({ type: 'medium' });
+      } else if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(35);
+      }
+    } catch (e) { /* 不支持就跳过 */ }
+  }
+
+  /* ---------------- 背景音乐 ---------------- */
+  let bgm = null;
+  let soundOn = true;
+  try { soundOn = G.localStorage.getItem('corsi.sound') !== '0'; } catch (e) { /* 忽略 */ }
+
+  function ensureBgm() {
+    if (!soundOn) return;
+    if (bgm) {
+      try { bgm.play(); } catch (e) { /* 忽略 */ }
+      return;
+    }
+    try {
+      if (hasWx && typeof wx.createInnerAudioContext === 'function') {
+        bgm = wx.createInnerAudioContext();
+        bgm.src = 'audio/bgm.mp3';
+        bgm.loop = true;
+        bgm.volume = 0.45;
+        bgm.play();
+      } else if (typeof Audio !== 'undefined') {
+        bgm = new Audio('audio/bgm.mp3');
+        bgm.loop = true;
+        bgm.volume = 0.32;
+        bgm.play().catch(function () { /* 浏览器自动播放策略 */ });
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function setSound(v) {
+    soundOn = v;
+    try { G.localStorage.setItem('corsi.sound', v ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    try {
+      if (bgm) {
+        if (v) bgm.play(); else bgm.pause();
+      } else if (v) {
+        ensureBgm();
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  /* ---------------- 好友排行（开放数据域） ---------------- */
+  let odc = null;
+  try {
+    if (hasWx && typeof wx.getOpenDataContext === 'function') {
+      odc = wx.getOpenDataContext();
+      // sharedCanvas 的宽高只能在主域设置（开放数据域里设置无效）。
+      // 与 openDataContext/index.js 的 W×2 / H×2（320×470 @2x）保持一致
+      if (odc && odc.canvas) {
+        odc.canvas.width = 640;
+        odc.canvas.height = 940;
+      }
+    }
+  } catch (e) { odc = null; }
+
+  /**
+   * 好友排行 / 托管数据属于「微信朋友关系」个人信息，调用前需要先拿到用户隐私授权。
+   * 这里用官方隐私授权弹窗组件：MP 后台「基本设置 → 隐私授权弹窗」开启，
+   * 并在《用户隐私保护指引》里声明「微信朋友关系」。
+   * 用户拒绝时不影响游戏主流程，只是不上榜 / 不上报。
+   */
+  function withPrivacy(fn) {
+    if (!hasWx) { fn(); return; }
+    try {
+      if (typeof wx.requirePrivacyAuthorize === 'function') {
+        wx.requirePrivacyAuthorize({
+          success: function () { try { fn(); } catch (e) { /* 忽略 */ } },
+          fail: function () { /* 用户拒绝：跳过 */ }
+        });
+        return;
+      }
+    } catch (e) { /* 忽略 */ }
+    fn();
+  }
+
+  function openBoard(mode) {
+    if (!odc) return;
+    boardMode = (mode === 'endless') ? 'endless' : 'classic';
+    withPrivacy(function () {
+      state.showBoard = true;
+      try { odc.postMessage({ type: 'show', mode: boardMode }); } catch (e) { /* 忽略 */ }
+    });
+  }
+
+  function switchBoardMode(mode) {
+    if (!odc || boardMode === mode) return;
+    boardMode = mode;
+    try { odc.postMessage({ type: 'show', mode: boardMode }); } catch (e) { /* 忽略 */ }
+  }
+
+  function closeBoard() {
+    state.showBoard = false;
+    try { odc.postMessage({ type: 'hide' }); } catch (e) { /* 忽略 */ }
+  }
+
+  /** 结算时把成绩上报到微信托管数据（只有玩过且上报过的好友才会出现在排行榜里） */
+  function uploadScore() {
+    if (!hasWx || typeof wx.setUserCloudStorage !== 'function') return;
+    withPrivacy(function () {
+      try {
+        wx.setUserCloudStorage({
+          KVDataList: [
+            { key: 'bestLevel', value: String(save.bestLevel) },
+            { key: 'bestSpan', value: String(save.bestSpan) },
+            { key: 'endlessLevel', value: String(save.endlessLevel || 0) },
+            { key: 'endlessSpan', value: String(save.endlessSpan || 0) }
+          ],
+          success: function () {
+            if (odc) { try { odc.postMessage({ type: 'refresh' }); } catch (e) { /* 忽略 */ } }
+          },
+          fail: function () { /* 忽略 */ }
+        });
+      } catch (e) { /* 忽略 */ }
+    });
+  }
+
+  let soundBtn = null;
+  let boardBtn = null;
+
+  /* ---------------- 配色 ---------------- */
+  const COL = {
+    bgTop: '#131a24',
+    bgBottom: '#080b10',
+    tileFill: '#1e2735',
+    tileFillHover: '#26313f',
+    tileStroke: '#324054',
+    glow: '#35e0c8',
+    glowSoft: 'rgba(53,224,200,0.35)',
+    text: '#e9eff8',
+    dim: '#8794a8',
+    warn: '#ff6b6b',
+    gold: '#e0b32a'
+  };
+
+  /* ---------------- 画布尺寸 ---------------- */
+  let W = 0, H = 0, DPR = 1;
+
+  function resize() {
+    const vw = G.innerWidth || 430;
+    const vh = G.innerHeight || 860;
+    // 浏览器里是 9:19.5 的手机画框；小游戏里 canvas 就是全屏，由平台层强制覆盖
+    const AR = G.__FORCE_AR || 9 / 19.5;
+    const MAXW = G.__FORCE_MAXW || 520;   // 桌面上最宽这么多，避免被摊开
+
+    let w, h;
+    if (vw / vh > AR) { h = vh; w = h * AR; }   // 窗口很宽 -> 按高度定
+    else { w = vw; h = w / AR; }                // 窗口很窄 -> 按宽度定
+    if (w > MAXW) { w = MAXW; h = w / AR; }
+    if (h > vh) { h = vh; w = h * AR; }
+
+    canvas.style.width = Math.floor(w) + 'px';
+    canvas.style.height = Math.floor(h) + 'px';
+
+    DPR = Math.min(G.devicePixelRatio || 1, 2);
+    W = Math.floor(w);
+    H = Math.floor(h);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    computeLayout();
+  }
+
+  /* ---------------- 棋盘布局 ---------------- */
+  const HUD_TOP = 92;
+  const HUD_BOTTOM = 70;
+  let board = { x: 0, y: 0, size: 0 };
+  let tiles = [];
+  let tileSize = 48;
+
+  function computeLayout() {
+    const padX = 18;
+    const availW = Math.max(200, W - padX * 2);
+    const availH = Math.max(200, H - HUD_TOP - HUD_BOTTOM);
+    const size = Math.min(availW, availH);
+    board.size = size;
+    board.x = (W - size) / 2;
+    board.y = HUD_TOP + (availH - size) / 2;
+    tileSize = Math.max(34, Math.min(size * 0.15, 68));
+    tiles = C.BOARD.map(function (p, i) {
+      const bx = board.x + p[0] * size;
+      const by = board.y + p[1] * size;
+      return {
+        i: i,
+        bx: bx,           // 基准位置
+        by: by,
+        x: bx,            // 当前渲染/命中位置（会随漂移变化）
+        y: by,
+        glow: 0,
+        press: 0,
+        distract: 0,
+        phaseX: i * 1.7 + (i % 3) * 0.9,   // 每个方块不同相位，漂移轨迹才不整齐
+        phaseY: i * 2.3 + (i % 4) * 0.7
+      };
+    });
+  }
+
+  /* ---------------- 复活广告配置 ---------------- */
+  const AD_REVIVE_MAX = 1;      // 每局看广告可复活 1 次
+  const SHARE_REVIVE_MAX = 1;   // 每局分享可复活 1 次（与广告复活各自独立）
+  const AD_MOCK_MS = 5000;      // 模拟广告时长（浏览器原型 / 开发者工具调试开关）
+
+  /** 读一个配置：优先 ad-config.js 的全局变量，其次开发者工具里的本地存储覆盖 */
+  function readConfigString(globalKey, storageKey) {
+    let v = '';
+    try { if (typeof globalThis !== 'undefined' && globalThis[globalKey]) v = globalThis[globalKey]; } catch (e) { /* 忽略 */ }
+    if (!v && hasWx) {
+      try { if (typeof wx.getStorageSync === 'function') v = wx.getStorageSync(storageKey) || ''; } catch (e) { /* 忽略 */ }
+    }
+    return String(v || '').trim();
+  }
+
+  // 激励视频广告位 ID（ad-config.js → CORSI_AD_UNIT_ID；或 wx.setStorageSync('corsi.adUnitId', 'adunit-xxx')）
+  const AD_UNIT_ID = readConfigString('CORSI_AD_UNIT_ID', 'corsi.adUnitId');
+
+  // 模拟广告调试开关（仅开发者工具用；正式提审前必须关）
+  let AD_MOCK_DEBUG = false;
+  try { if (typeof globalThis !== 'undefined' && globalThis.CORSI_AD_MOCK) AD_MOCK_DEBUG = true; } catch (e) { /* 忽略 */ }
+  if (!AD_MOCK_DEBUG && hasWx) {
+    try {
+      if (typeof wx.getStorageSync === 'function' && wx.getStorageSync('corsi.adMock') === '1') AD_MOCK_DEBUG = true;
+    } catch (e) { /* 忽略 */ }
+  }
+
+  /* ---------------- 游戏状态 ---------------- */
+  const state = {
+    phase: 'ready',      // ready | showing | delay | input | feedback | adOffer | adPlaying | over | celebrate
+    mode: 'campaign',    // campaign（主线 20 关） | endless（经典无尽）
+    level: 1,
+    score: 0,
+    combo: 0,
+    seq: [],
+    inputIdx: 0,
+    cfg: null,
+    runXp: 0,
+    runBestSpan: 0,
+    cleared: 0,
+    lastGain: 0,
+    hint: '',
+    hintWarn: false,
+    adRevivesLeft: 0,      // 本局剩余广告复活次数
+    shareRevivesLeft: 0,   // 本局剩余分享复活次数
+    adRevives: 0,
+    shareRevives: 0,
+    adEndAt: 0,
+    nextDistractAt: 0,
+    lastRound: -1,        // 用于判断"进入新一轮"
+    bannerText: '',
+    bannerUntil: 0,
+    showBoard: false,     // 好友排行榜弹层
+    // 结算用
+    overStats: null
+  };
+
+  let adBtns = { cont: null, share: null, quit: null };
+  let celebrateBtns = { endless: null, home: null };
+  let homeBtn = null;        // 结算页「返回首页」
+  let endlessBtn = null;     // 开场页「无尽模式」按钮
+  let startBtn = null;       // 开场页「经典模式」按钮
+  let overBoardBtn = null;   // 结算页「好友排行」按钮
+  let shareRevivePending = false;   // 已拉起分享、等用户返回
+  let shareReviveArmedAt = 0;
+  let boardMode = 'classic';        // 排行榜当前模式：classic | endless
+  let boardTabs = { classic: null, endless: null };
+
+  let save = C.loadSave();
+  let prevLevelInfo = C.levelFromXp(save.xp);
+
+  /* ---------------- 计时器管理 ---------------- */
+  let timers = [];
+  function after(ms, fn) { timers.push(setTimeout(fn, ms)); }
+  function clearTimers() {
+    timers.forEach(clearTimeout);
+    timers = [];
+  }
+
+  /* ---------------- 流程 ---------------- */
+  function resetRun() {
+    state.level = 1;
+    state.score = 0;
+    state.combo = 0;
+    state.runXp = 0;
+    state.runBestSpan = 0;
+    state.cleared = 0;
+    state.adRevivesLeft = AD_REVIVE_MAX;
+    state.shareRevivesLeft = SHARE_REVIVE_MAX;
+    state.adRevives = 0;
+    state.shareRevives = 0;
+    state.lastRound = -1;
+    state.bannerText = '';
+    state.bannerUntil = 0;
+    state.showBoard = false;
+    state.overStats = null;
+  }
+
+  function startRun() {
+    clearTimers();
+    ensureBgm();          // 首次触摸时启动背景音乐（浏览器要求用户手势才能播）
+    state.mode = 'campaign';
+    resetRun();
+    prevLevelInfo = C.levelFromXp(save.xp);
+    nextRound();
+  }
+
+  /** 经典模式（无尽）：无移动 / 干扰闪 / 倒背，跨度每关 +1，直到失败 */
+  function startEndless() {
+    clearTimers();
+    ensureBgm();
+    state.mode = 'endless';
+    resetRun();
+    prevLevelInfo = C.levelFromXp(save.xp);
+    nextRound();
+  }
+
+  /** 回到开场页 */
+  function goReady() {
+    clearTimers();
+    state.phase = 'ready';
+    state.showBoard = false;
+    state.hint = '';
+    state.cfg = null;
+    state.seq = [];
+    state.overStats = null;
+    state.bannerText = '';
+    state.bannerUntil = 0;
+  }
+
+  function nextRound() {
+    clearTimers();
+    state.cfg = state.mode === 'endless' ? C.endlessConfig(state.level) : C.levelConfig(state.level);
+
+    // 进入新一轮时弹一个横幅，明确告诉玩家"这是新东西，不是上一轮重播"。
+    // 横幅期间绝对不能开始闪 —— 否则字盖在方块上，玩家看不清是谁在闪。
+    // 无尽模式没有「轮」的概念，不弹横幅。
+    let lead = 620;
+    if (state.mode === 'campaign' && state.cfg.round !== state.lastRound) {
+      state.lastRound = state.cfg.round;
+      state.bannerText = '第 ' + (state.cfg.round + 1) + ' 轮 · ' + C.roundTitle(state.cfg.round);
+      state.bannerUntil = performance.now() + 2400;
+      lead = 2400 + 260;   // 等横幅彻底消失后再开始闪
+    }
+
+    state.seq = C.generateSequence(C.BOARD.length, state.cfg.length);
+    state.inputIdx = 0;
+    resetGlow();
+    state.phase = 'showing';
+    state.hintWarn = false;
+    state.hint = '看好顺序（' + state.cfg.length + ' 位）';
+    // 干扰闪在记忆阶段随机闪烁：等横幅消失、序列开始后再启动
+    state.nextDistractAt = performance.now() + lead + 180;
+    playSequence(lead);
+  }
+
+  function playSequence(lead) {
+    const cfg = state.cfg;
+    lead = lead || 620;
+    const step = cfg.onMs + cfg.gapMs;
+    state.seq.forEach(function (blockIdx, k) {
+      after(lead + k * step, function () { flashTile(blockIdx, 1); });
+    });
+    // 演示结束后尽快允许点击：最后一个方块熄灭（约 260ms）后只留一小段停顿，
+    // 不再额外等一整个间隔（原来最后一个方块后还要等 onMs+gapMs+120 ≈ 940ms）。
+    const total = lead + (state.seq.length - 1) * step + 360;
+    after(total, function () {
+      if (cfg.delayMs > 0) {
+        state.phase = 'delay';
+        state.hint = '记住…别急';
+        after(cfg.delayMs, beginInput);
+      } else {
+        beginInput();
+      }
+    });
+  }
+
+  function beginInput() {
+    state.phase = 'input';
+    state.inputIdx = 0;
+    state.hint = state.cfg.variant === 'reverse' ? '倒着点！' : '该你了';
+  }
+
+  function handleTap(blockIdx) {
+    if (state.phase !== 'input') return;
+    const len = state.seq.length;
+    const expected = state.cfg.variant === 'reverse'
+      ? state.seq[len - 1 - state.inputIdx]
+      : state.seq[state.inputIdx];
+
+    flashTile(blockIdx, 0.55);
+
+    if (blockIdx !== expected) {
+      return onWrong(blockIdx);
+    }
+    state.inputIdx++;
+    if (state.inputIdx >= len) onSuccess();
+  }
+
+  function onSuccess() {
+    const cfg = state.cfg;
+    const gain = C.scoreFor(cfg.length, state.combo);
+    state.score += gain;
+    state.lastGain = gain;
+    state.runXp += C.xpFor(cfg.length);
+    state.combo++;
+    if (cfg.length > state.runBestSpan) state.runBestSpan = cfg.length;
+    state.cleared = state.level;
+    state.level++;
+    state.phase = 'feedback';
+    state.hint = '过关  +' + gain + (state.combo > 1 ? '   连击 x' + state.combo : '');
+    state.hintWarn = false;
+    const finishedCampaign = state.mode === 'campaign' && cfg.level >= C.CAMPAIGN_LAST_LEVEL;
+    after(680, function () {
+      if (state.phase !== 'feedback') return;
+      if (finishedCampaign) {
+        showCelebrate();
+      } else {
+        nextRound();
+      }
+    });
+  }
+
+  /** 通关主线全部 20 关：先结算存档，再进入庆祝页 */
+  function showCelebrate() {
+    endRun();
+    state.phase = 'celebrate';
+  }
+
+  function onWrong() {
+    vibrateError();
+    state.combo = 0;
+    state.phase = 'feedback';
+    state.hint = '点错了';
+    state.hintWarn = true;
+    after(750, function () {
+      if (state.phase !== 'feedback') return;
+      state.phase = 'adOffer';
+      state.hint = '';
+      // 失败页直接显示当前模式的好友排行（有没有复活机会都显示）
+      showBoardOnFailure();
+    });
+  }
+
+  /** 失败页自动触发好友排行（按当前模式） */
+  function showBoardOnFailure() {
+    if (!odc) return;
+    const m = state.mode === 'endless' ? 'endless' : 'classic';
+    try { odc.postMessage({ type: 'show', mode: m }); } catch (e) { /* 忽略 */ }
+  }
+
+  /* ---------------- 激励视频广告复活 ---------------- */
+  let rewardedAd = null;
+  let adShowing = false;
+
+  /** 微信：必须配置了广告位 ID（或打开调试模拟）才能看广告复活；浏览器原型仍用模拟倒计时 */
+  function canUseAdRevive() {
+    if (!hasWx) return true;
+    if (AD_MOCK_DEBUG) return true;
+    return !!AD_UNIT_ID && typeof wx.createRewardedVideoAd === 'function';
+  }
+
+  /** 分享复活：微信里用 wx.shareAppMessage，浏览器用 navigator.share 或兜底 */
+  function canShareRevive() {
+    if (!hasWx) return true;
+    return typeof wx.shareAppMessage === 'function';
+  }
+
+  function grantShareRevive() {
+    if (state.shareRevivesLeft <= 0) return;
+    state.shareRevivesLeft--;
+    state.shareRevives++;
+    state.phase = 'feedback';
+    state.hint = '分享成功 · 继续第 ' + state.level + ' 关';
+    state.hintWarn = false;
+    after(1100, function () {
+      if (state.phase === 'feedback') nextRound();
+    });
+  }
+
+  function shareRevive() {
+    const done = function () { grantShareRevive(); };
+
+    if (hasWx && typeof wx.shareAppMessage === 'function') {
+      // 注意：wx.shareAppMessage 现在没有 success/fail 回调（传了也不会触发）。
+      // 只能打一个标记，等用户从分享面板回到游戏时（wx.onShow）给复活。
+      shareRevivePending = true;
+      shareReviveArmedAt = Date.now();
+      try {
+        wx.shareAppMessage({
+          title: '来挑战《记忆跨度-方块记忆》！我已经到第 ' + Math.max(1, save.bestLevel) + ' 关'
+        });
+      } catch (e) {
+        shareRevivePending = false;
+        done();
+      }
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      navigator.share({
+        title: '记忆跨度-方块记忆',
+        text: '来挑战《记忆跨度-方块记忆》！',
+        url: (typeof location !== 'undefined' ? location.href : '')
+      }).then(done).catch(function (err) {
+        // 只有用户主动取消才不给机会；其它错误（环境不支持等）按兜底处理
+        if (err && err.name === 'AbortError') return;
+        done();
+      });
+      return;
+    }
+
+    // 浏览器兜底：没有原生分享能力时直接给机会（仅原型）
+    done();
+  }
+
+  function initRewardedAd() {
+    if (!hasWx || AD_MOCK_DEBUG || !AD_UNIT_ID || typeof wx.createRewardedVideoAd !== 'function') return;
+    if (rewardedAd) return;
+    try {
+      rewardedAd = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID });
+      rewardedAd.onClose(function (res) {
+        adShowing = false;
+        // 基础库 < 2.1.0 时 res 可能是 undefined
+        if (!res || res.isEnded) {
+          finishAd();
+        } else {
+          state.hint = '看完整广告才能复活';
+        }
+      });
+      rewardedAd.onError(function () {
+        adShowing = false;
+        state.hint = '广告暂时无法播放，请稍后再试';
+      });
+      rewardedAd.load().catch(function () { /* 预加载失败，展示时会重试 */ });
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function startAd() {
+    if (!hasWx || AD_MOCK_DEBUG) {
+      // 浏览器原型 / 开发者工具调试：模拟广告倒计时
+      state.phase = 'adPlaying';
+      state.adEndAt = performance.now() + AD_MOCK_MS;
+      state.hint = '';
+      return;
+    }
+    initRewardedAd();
+    if (!rewardedAd) {
+      state.hint = '广告暂时无法播放，请稍后再试';
+      return;
+    }
+    if (adShowing) return;
+    adShowing = true;
+    state.hint = '';
+    try {
+      rewardedAd.show().catch(function () {
+        rewardedAd.load().then(function () { return rewardedAd.show(); }).catch(function () {
+          adShowing = false;
+          state.hint = '广告暂时无法播放，请稍后再试';
+        });
+      });
+    } catch (e) {
+      adShowing = false;
+      state.hint = '广告暂时无法播放，请稍后再试';
+    }
+  }
+
+  function finishAd() {
+    if (state.adRevivesLeft <= 0) return;
+    state.adRevivesLeft--;
+    state.adRevives++;
+    state.phase = 'feedback';
+    state.hint = '复活成功 · 继续第 ' + state.level + ' 关';
+    state.hintWarn = false;
+    after(1100, function () {
+      if (state.phase === 'feedback') nextRound();
+    });
+  }
+
+  function endRun() {
+    clearTimers();
+    const cleared = state.level - 1;
+    const endless = state.mode === 'endless';
+    const isBestLevel = !endless && cleared > save.bestLevel;
+    const isBestSpan = endless
+      ? state.runBestSpan > (save.endlessSpan || 0)
+      : state.runBestSpan > save.bestSpan;
+
+    if (endless) {
+      // 无尽模式成绩单独存，不污染经典模式的最高关卡 / 段位
+      save.endlessLevel = Math.max(save.endlessLevel || 0, cleared);
+      save.endlessSpan = Math.max(save.endlessSpan || 0, state.runBestSpan);
+    } else {
+      save.bestLevel = Math.max(save.bestLevel, cleared);
+      save.bestSpan = Math.max(save.bestSpan, state.runBestSpan);
+    }
+    save.xp += state.runXp;
+    save.runs += 1;
+    C.writeSave(save);
+    uploadScore();
+
+    const nowLevel = C.levelFromXp(save.xp);
+    const levelUp = nowLevel.level > prevLevelInfo.level;
+
+    state.overStats = {
+      cleared: cleared,
+      score: state.score,
+      bestSpan: state.runBestSpan,
+      xp: state.runXp,
+      isBestLevel: isBestLevel,
+      isBestSpan: isBestSpan,
+      levelUp: levelUp,
+      lv: nowLevel.level,
+      into: nowLevel.into,
+      need: nowLevel.need,
+      adUsed: state.adRevives,
+      shareUsed: state.shareRevives,
+      endless: endless
+    };
+    state.phase = 'over';
+    state.hint = '';
+  }
+
+  /* ---------------- 方块视觉 ---------------- */
+  function flashTile(idx, strength) {
+    const t = tiles[idx];
+    if (!t) return;
+    t.glow = Math.max(t.glow, strength);
+  }
+
+  function resetGlow() {
+    tiles.forEach(function (t) { t.glow = 0; t.press = 0; t.distract = 0; });
+  }
+
+  /** 方块漂移：只在「呈现 / 延迟 / 输入」阶段生效，菜单里归位 */
+  function applyMotion(now) {
+    const cfg = state.cfg;
+    const active = !!cfg && cfg.moveAmp > 0 &&
+      (state.phase === 'showing' || state.phase === 'delay' || state.phase === 'input');
+    const amp = active ? cfg.moveAmp * board.size : 0;
+    tiles.forEach(function (t) {
+      if (amp <= 0) {
+        t.x = t.bx;
+        t.y = t.by;
+        return;
+      }
+      t.x = t.bx + Math.sin(now / 2200 + t.phaseX) * amp;
+      t.y = t.by + Math.cos(now / 2900 + t.phaseY) * amp * 0.85;
+    });
+  }
+
+  /** 记忆阶段的随机干扰闪：避开正在亮的方块，避免和真实序列混淆 */
+  function updateDistract(now) {
+    const cfg = state.cfg;
+    if (state.phase !== 'showing' || !cfg || !cfg.distract) return;
+    if (now < state.nextDistractAt) return;
+    state.nextDistractAt = now + 620 + Math.random() * 300;
+
+    let cand = -1;
+    for (let k = 0; k < 24; k++) {
+      const c = Math.floor(Math.random() * tiles.length);
+      if (tiles[c].glow < 0.2) { cand = c; break; }
+    }
+    if (cand >= 0) tiles[cand].distract = 1;
+  }
+
+  /* ---------------- 输入 ---------------- */
+  /** 命中检测：取最近的方块（方块会漂移，用矩形包含判定容易漏点） */
+  function pointerToBlock(px, py) {
+    let best = -1;
+    let bestD = Infinity;
+    const limit = tileSize * 0.78;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const dx = px - t.x;
+      const dy = py - t.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < limit && d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  function hitRect(r, x, y) {
+    return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  }
+
+  function handlePointer(clientX, clientY) {
+    // 浏览器里画布可能不在原点；小游戏里画布铺满全屏，偏移为 0
+    const rect = (typeof canvas.getBoundingClientRect === 'function')
+      ? canvas.getBoundingClientRect()
+      : { left: 0, top: 0 };
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+
+    // 排行榜弹层打开时：点模式标签切换，点其它位置关闭
+    if (state.showBoard) {
+      if (hitRect(boardTabs.classic, px, py)) { switchBoardMode('classic'); return; }
+      if (hitRect(boardTabs.endless, px, py)) { switchBoardMode('endless'); return; }
+      closeBoard();
+      return;
+    }
+
+    if (state.phase === 'ready') {
+      if (hitRect(soundBtn, px, py)) { setSound(!soundOn); return; }
+      if (hitRect(boardBtn, px, py)) { openBoard('classic'); return; }
+      if (hitRect(startBtn, px, py)) { startRun(); return; }
+      if (hitRect(endlessBtn, px, py)) { startEndless(); return; }
+      return;
+    }
+    if (state.phase === 'over') {
+      if (hitRect(homeBtn, px, py)) { goReady(); return; }
+      if (hitRect(overBoardBtn, px, py)) { openBoard(state.mode === 'endless' ? 'endless' : 'classic'); return; }
+      if (state.mode === 'endless') startEndless();
+      else startRun();
+      return;
+    }
+    if (state.phase === 'celebrate') {
+      if (hitRect(celebrateBtns.endless, px, py)) startEndless();
+      else if (hitRect(celebrateBtns.home, px, py)) goReady();
+      return;
+    }
+    if (state.phase === 'adOffer') {
+      if (hitRect(adBtns.cont, px, py)) startAd();
+      else if (hitRect(adBtns.share, px, py)) shareRevive();
+      else if (hitRect(adBtns.quit, px, py)) endRun();
+      return;
+    }
+    if (state.phase !== 'input') return;
+    const idx = pointerToBlock(px, py);
+    if (idx >= 0) {
+      tiles[idx].press = 1;
+      handleTap(idx);
+    }
+  }
+
+  /* 输入绑定：小游戏用 wx.onTouchStart（canvas 是原生对象，挂不上 DOM 事件），
+     浏览器用 pointerdown。 */
+  if (typeof wx !== 'undefined' && wx && typeof wx.onTouchStart === 'function') {
+    wx.onTouchStart(function (e) {
+      const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+      if (!t) return;
+      handlePointer(t.clientX, t.clientY);
+    });
+  } else {
+    canvas.addEventListener('pointerdown', function (ev) {
+      ev.preventDefault();
+      handlePointer(ev.clientX, ev.clientY);
+    }, { passive: false });
+  }
+
+  /* ---------------- 绘制工具 ---------------- */
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function setFont(size, weight) {
+    ctx.font = (weight || '500') + ' ' + size +
+      'px -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif';
+  }
+
+  function measure(str, size, weight) {
+    setFont(size, weight);
+    return ctx.measureText(str).width;
+  }
+
+  function text(str, x, y, size, color, align, weight) {
+    setFont(size, weight);
+    ctx.fillStyle = color;
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(str, x, y);
+  }
+
+  /* ---------------- 主渲染 ---------------- */
+  let lastT = 0;
+
+  function frame(t) {
+    const dt = lastT ? Math.min(48, t - lastT) : 16;
+    lastT = t;
+
+    // 背景
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, COL.bgTop);
+    g.addColorStop(1, COL.bgBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // 方块衰减
+    tiles.forEach(function (tl) {
+      tl.glow = Math.max(0, tl.glow - dt / 260);
+      tl.press = Math.max(0, tl.press - dt / 160);
+      tl.distract = Math.max(0, tl.distract - dt / 320);
+    });
+
+    // 漂移与干扰
+    applyMotion(t);
+    updateDistract(t);
+
+    if (state.phase === 'adPlaying' && performance.now() >= state.adEndAt) {
+      finishAd();
+    }
+
+    if (state.phase === 'ready') {
+      drawReady();
+      if (state.showBoard) drawBoardOverlay();
+    } else if (state.phase === 'over') {
+      drawOver();
+      if (state.showBoard) drawBoardOverlay();
+    } else if (state.phase === 'celebrate') {
+      drawCelebrate();
+    } else if (state.phase === 'adOffer') {
+      drawBoard(false);
+      drawAdOffer();
+    } else if (state.phase === 'adPlaying') {
+      drawAdPlaying();
+    } else {
+      drawHud();
+      drawBoard(true);
+      drawBanner(t);
+      drawHint(t);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- HUD ---------------- */
+  function drawHud() {
+    const y = 44;
+    // 关卡：第 N 关（同一行，数字放大）
+    const lvStr = String(state.level);
+    let x = 22;
+    text('第', x, y, 14, COL.dim, 'left');
+    x += measure('第', 14, '500') + 7;
+    text(lvStr, x, y, 24, COL.text, 'left', '700');
+    x += measure(lvStr, 24, '700') + 7;
+    text('关', x, y, 14, COL.dim, 'left');
+
+    // 分数
+    text(String(state.score), W - 22, y + 4, 26, COL.gold, 'right', '700');
+    text('得分', W - 22, y - 22, 12, COL.dim, 'right');
+
+    // 本关跨度（居中，原来是生命的位置）
+    const cfg = state.cfg;
+    if (cfg) {
+      text('本关跨度', W / 2, y - 22, 11, COL.dim, 'center');
+      text(cfg.length + ' 位', W / 2, y + 4, 17, COL.text, 'center', '700');
+
+      const tags = [];
+      if (state.mode === 'endless') tags.push('无尽模式');
+      if (cfg.moveAmp > 0) tags.push('方块移动');
+      if (cfg.distract) tags.push('干扰闪');
+      if (cfg.variant === 'reverse') tags.push('倒背');
+      if (tags.length) {
+        text(tags.join(' · '), W / 2, y + 30, 11, 'rgba(255,146,116,0.9)', 'center', '600');
+      }
+    }
+  }
+
+  /* ---------------- 棋盘 ---------------- */
+  function drawBoard(interactive) {
+    const half = tileSize / 2;
+    const r = Math.max(7, tileSize * 0.22);
+
+    tiles.forEach(function (tl) {
+      const scale = 1 + tl.glow * 0.16 + tl.press * 0.06;
+      const s2 = tileSize * scale;
+      const x = tl.x - s2 / 2;
+      const y = tl.y - s2 / 2;
+
+      // 发光
+      if (tl.glow > 0.02) {
+        ctx.save();
+        ctx.shadowColor = COL.glowSoft;
+        ctx.shadowBlur = 26 * tl.glow;
+        ctx.fillStyle = COL.glow;
+        roundRect(x, y, s2, s2, r);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        roundRect(x, y, s2, s2, r);
+        ctx.fillStyle = COL.tileFill;
+        ctx.fill();
+
+        // 轻微立体感：上亮下暗
+        const bevel = ctx.createLinearGradient(x, y, x, y + s2);
+        bevel.addColorStop(0, 'rgba(255,255,255,0.07)');
+        bevel.addColorStop(0.55, 'rgba(255,255,255,0.015)');
+        bevel.addColorStop(1, 'rgba(0,0,0,0.14)');
+        roundRect(x, y, s2, s2, r);
+        ctx.fillStyle = bevel;
+        ctx.fill();
+
+        roundRect(x, y, s2, s2, r);
+        ctx.strokeStyle = COL.tileStroke;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // 干扰闪：暖红色，和玩家正确点击的青色明显区分（避免被当成提示）
+        if (tl.distract > 0.02) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(255,124,92,0.6)';
+          ctx.shadowBlur = 22 * tl.distract;
+          roundRect(x, y, s2, s2, r);
+          ctx.fillStyle = 'rgba(255,124,92,' + (0.28 * tl.distract).toFixed(3) + ')';
+          ctx.fill();
+          ctx.restore();
+
+          roundRect(x, y, s2, s2, r);
+          ctx.strokeStyle = 'rgba(255,146,116,' + (0.6 * tl.distract).toFixed(3) + ')';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+      }
+
+      // 高光边
+      if (tl.glow > 0.02) {
+        roundRect(x, y, s2, s2, r);
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 * tl.glow).toFixed(3) + ')';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    });
+  }
+
+  function drawHint(t) {
+    let color = COL.dim;
+    if (state.hintWarn) color = COL.warn;
+    else if (state.phase === 'input') color = COL.glow;
+
+    // 呼吸感
+    let alpha = 1;
+    if (state.phase === 'input' || state.phase === 'showing') {
+      alpha = 0.72 + 0.28 * Math.sin(t / 320);
+    }
+    ctx.globalAlpha = alpha;
+    text(state.hint, W / 2, H - 40, 17, color, 'center', '600');
+    ctx.globalAlpha = 1;
+  }
+
+  /** 新一轮横幅：明确告诉玩家「这是新机制」 */
+  function drawBanner(now) {
+    if (!state.bannerText || now > state.bannerUntil) return;
+
+    const left = state.bannerUntil - now;
+    let a = 1;
+    if (left < 500) a = left / 500;              // 淡出
+    else if (left > 1900) a = (2400 - left) / 500; // 淡入
+    a = Math.max(0, Math.min(1, a));
+
+    const bw = Math.min(W - 48, 310);
+    const bh = 58;
+    const bx = (W - bw) / 2;
+    // 放在棋盘上方的空白区，绝不压住方块
+    const by = Math.max(96, board.y - bh - 18);
+
+    ctx.globalAlpha = a;
+    roundRect(bx, by, bw, bh, 14);
+    ctx.fillStyle = 'rgba(10,16,24,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,146,116,0.6)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    text(state.bannerText, W / 2, by + bh / 2, 15, '#ffc9a8', 'center', '700');
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------------- 复活面板 ---------------- */
+  function drawAdOffer() {
+    ctx.fillStyle = 'rgba(5,8,12,0.93)';
+    ctx.fillRect(0, 0, W, H);
+
+    const adOk = canUseAdRevive();
+    const shareOk = canShareRevive();
+    const adLeft = adOk ? state.adRevivesLeft : 0;
+    const shareLeft = shareOk ? state.shareRevivesLeft : 0;
+
+    // 标题
+    text('这一关没记住', W / 2, 44, 13, COL.warn, 'center', '600');
+    text('第 ' + state.level + ' 关', W / 2, 74, 24, COL.text, 'center', '700');
+
+    // 按钮（贴底排列）
+    const buttons = [];
+    if (adLeft > 0) {
+      buttons.push({ id: 'ad', label: '▶  看广告继续', primary: true });
+    }
+    if (shareLeft > 0) {
+      buttons.push({ id: 'share', label: '分享给好友  获得一次机会', primary: false });
+    }
+    buttons.push({ id: 'quit', label: '结束本局', primary: false });
+
+    const btnH = 46;
+    const btnGap = 10;
+    const totalBtnH = buttons.length * btnH + (buttons.length - 1) * btnGap;
+    const buttonsY = H - 18 - totalBtnH;
+
+    // 按钮上方一行：错误提示 / 剩余复活机会
+    const infoY = buttonsY - 26;
+    if (state.hint) {
+      text(state.hint, W / 2, infoY, 12, COL.warn, 'center', '600');
+    } else if (adLeft > 0 || shareLeft > 0) {
+      const parts = [];
+      if (adLeft > 0) parts.push('看广告 1 次');
+      if (shareLeft > 0) parts.push('分享 1 次');
+      text('本局还可复活：' + parts.join(' · '), W / 2, infoY, 12, COL.glow, 'center', '600');
+    } else {
+      text('复活机会已用完', W / 2, infoY, 12, COL.dim, 'center', '600');
+    }
+
+    // 好友排行（当前模式）：在标题与按钮之间自适应大小
+    const topY = 96;
+    const availH = Math.max(80, buttonsY - 40 - topY);
+    let rankW = Math.min(W - 64, 280);
+    if (rankW * 470 / 320 > availH) rankW = availH * 320 / 470;
+    const rankH = rankW * 470 / 320;
+    const rankX = (W - rankW) / 2;
+    const rankY = topY + Math.max(0, (availH - rankH) / 2);
+
+    if (odc && odc.canvas) {
+      try { ctx.drawImage(odc.canvas, rankX, rankY, rankW, rankH); } catch (e) { /* 忽略 */ }
+    } else {
+      // 浏览器环境没有开放数据域
+      roundRect(rankX, rankY, rankW, rankH, 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      text('好友排行需在微信小游戏中查看', W / 2, rankY + rankH / 2, 12, COL.dim, 'center');
+    }
+
+    // 按钮
+    const bw = Math.min(W - 64, 300);
+    const bx = (W - bw) / 2;
+    let y = buttonsY;
+
+    adBtns.cont = null;
+    adBtns.share = null;
+    adBtns.quit = null;
+
+    buttons.forEach(function (b) {
+      roundRect(bx, y, bw, btnH, btnH / 2);
+      if (b.primary) {
+        ctx.fillStyle = 'rgba(53,224,200,0.16)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(53,224,200,0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        text(b.label, W / 2, y + btnH / 2, 15, COL.glow, 'center', '700');
+      } else {
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        text(b.label, W / 2, y + btnH / 2, 15, b.id === 'share' ? '#ffc9a8' : COL.dim, 'center', '600');
+      }
+      const rect = { x: bx, y: y, w: bw, h: btnH };
+      if (b.id === 'ad') adBtns.cont = rect;
+      if (b.id === 'share') adBtns.share = rect;
+      if (b.id === 'quit') adBtns.quit = rect;
+      y += btnH + btnGap;
+    });
+  }
+
+  /* ---------------- 模拟广告播放 ---------------- */
+  function drawAdPlaying() {
+    const leftMs = Math.max(0, state.adEndAt - performance.now());
+    const sec = Math.ceil(leftMs / 1000);
+
+    ctx.fillStyle = '#020406';
+    ctx.fillRect(0, 0, W, H);
+
+    text('广告播放中', W / 2, H * 0.40, 13, COL.dim, 'center', '600');
+    text(String(sec), W / 2, H * 0.49, 60, COL.text, 'center', '700');
+    text('秒后可继续', W / 2, H * 0.55, 13, COL.dim, 'center');
+    text('原型为模拟广告 · 真机接入微信激励视频', W / 2, H * 0.66, 11, 'rgba(135,148,168,0.65)', 'center');
+
+    const bw = W - 120;
+    const bx = 60;
+    const by = H * 0.60;
+    const p = 1 - leftMs / AD_MOCK_MS;
+    roundRect(bx, by, bw, 4, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fill();
+    roundRect(bx, by, Math.max(2, bw * p), 4, 2);
+    ctx.fillStyle = COL.glow;
+    ctx.fill();
+  }
+
+  /* ---------------- 开场页 ---------------- */
+  function drawReady() {
+    const lvInfo = C.levelFromXp(save.xp);
+    const rank = C.rankFor(save.bestLevel);
+
+    // 开场页标题 = 微信小游戏注册名（备案要求截图中的游戏名与当前名称一致）
+    const titleStr = '记忆跨度-方块记忆';
+    const titleSize = Math.min(33, Math.floor((W - 56) / titleStr.length));
+    text(titleStr, W / 2, H * 0.24, titleSize, COL.text, 'center', '700');
+    text('看方块闪亮的顺序，然后照着点回去', W / 2, H * 0.30, 14, COL.dim, 'center');
+
+    // 数据卡
+    const cardW = Math.min(W - 56, 344);
+    const cardH = 178;
+    const cx = (W - cardW) / 2;
+    const cy = H * 0.34;
+    roundRect(cx, cy, cardW, cardH, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const labelY1 = cy + 30, valueY1 = cy + 58;
+    const labelY2 = cy + 100, valueY2 = cy + 128;
+    const colA = cx + 26;
+    const colB = cx + cardW / 2 + 8;
+
+    text('最高关卡', colA, labelY1, 12, COL.dim, 'left');
+    text(String(save.bestLevel), colA, valueY1, 26, COL.text, 'left', '700');
+
+    text('段位', colB, labelY1, 12, COL.dim, 'left');
+    text(rank.name, colB, valueY1, 26, rank.color, 'left', '700');
+
+    text('等级', colA, labelY2, 12, COL.dim, 'left');
+    text('Lv.' + lvInfo.level, colA, valueY2, 22, COL.text, 'left', '700');
+
+    text('经验', colB, labelY2, 12, COL.dim, 'left');
+    text(lvInfo.into + ' / ' + lvInfo.need, colB, valueY2, 22, COL.text, 'left', '600');
+
+    // 下一段位提示
+    if (rank.next) {
+      text('距离「' + rank.next.name + '」还需 ' + Math.max(0, rank.next.min - save.bestLevel) + ' 关',
+        W / 2, cy + cardH + 30, 13, COL.dim, 'center');
+    } else {
+      text('已达最高段位', W / 2, cy + cardH + 30, 13, COL.gold, 'center');
+    }
+
+    // 进度条
+    const barY = cy + cardH - 16;
+    const barW = cardW - 52;
+    const p = Math.max(0, Math.min(1, lvInfo.into / lvInfo.need));
+    roundRect(cx + 26, barY, barW, 5, 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fill();
+    roundRect(cx + 26, barY, Math.max(4, barW * p), 5, 3);
+    ctx.fillStyle = COL.glow;
+    ctx.fill();
+
+    // 音乐开关（左上角）
+    soundBtn = { x: 14, y: 14, w: 92, h: 32 };
+    roundRect(soundBtn.x, soundBtn.y, soundBtn.w, soundBtn.h, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    text(soundOn ? '音乐 开' : '音乐 关', soundBtn.x + soundBtn.w / 2, soundBtn.y + soundBtn.h / 2,
+      12, soundOn ? COL.glow : COL.dim, 'center', '600');
+
+    // 两个入口：经典模式（主线 20 关）/ 无尽模式 —— 放在数据卡正下方，放大、提亮
+    const gap = 14;
+    const bw = Math.min((W - 48 - gap) / 2, 165);
+    const bh = 60;
+    const bx = (W - (bw * 2 + gap)) / 2;
+    const by = cy + cardH + 64;
+
+    // 经典模式（主按钮）
+    ctx.save();
+    ctx.shadowColor = 'rgba(53,224,200,0.45)';
+    ctx.shadowBlur = 18;
+    roundRect(bx, by, bw, bh, 30);
+    ctx.fillStyle = 'rgba(53,224,200,0.2)';
+    ctx.fill();
+    ctx.restore();
+    roundRect(bx, by, bw, bh, 30);
+    ctx.strokeStyle = 'rgba(53,224,200,0.7)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    text('经典模式', bx + bw / 2, by + bh / 2, 18, COL.glow, 'center', '700');
+    startBtn = { x: bx, y: by, w: bw, h: bh };
+
+    // 无尽模式
+    const ex = bx + bw + gap;
+    roundRect(ex, by, bw, bh, 30);
+    ctx.fillStyle = 'rgba(255,201,168,0.12)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,201,168,0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    text('无尽模式', ex + bw / 2, by + bh / 2, 18, '#ffc9a8', 'center', '700');
+    endlessBtn = { x: ex, y: by, w: bw, h: bh };
+
+    // 好友排行榜入口（仅微信小游戏有开放数据域）
+    if (odc) {
+      boardBtn = { x: W / 2 - 84, y: by + bh + 20, w: 168, h: 42 };
+      roundRect(boardBtn.x, boardBtn.y, boardBtn.w, boardBtn.h, 21);
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      text('好友排行', W / 2, boardBtn.y + 21, 14, COL.dim, 'center', '600');
+    } else {
+      boardBtn = null;
+    }
+  }
+
+  /** 好友排行榜弹层：经典 / 无尽两个模式各自一份排行，顶部可切换 */
+  function drawBoardOverlay() {
+    ctx.fillStyle = 'rgba(4,7,11,0.86)';
+    ctx.fillRect(0, 0, W, H);
+
+    const bw = Math.min(W - 48, 320);
+    const bh = bw * (470 / 320);
+    const bx = (W - bw) / 2;
+    const by = (H - bh) / 2;
+
+    // 模式标签
+    const tabH = 36;
+    const tabW = Math.min((bw - 10) / 2, 150);
+    const tabY = Math.max(14, by - tabH - 12);
+    const classicTab = { x: bx, y: tabY, w: tabW, h: tabH };
+    const endlessTab = { x: bx + bw - tabW, y: tabY, w: tabW, h: tabH };
+    boardTabs = { classic: classicTab, endless: endlessTab };
+
+    [[classicTab, 'classic', '经典模式'], [endlessTab, 'endless', '无尽模式']].forEach(function (it) {
+      const r = it[0];
+      const active = boardMode === it[1];
+      roundRect(r.x, r.y, r.w, r.h, tabH / 2);
+      ctx.fillStyle = active ? 'rgba(53,224,200,0.18)' : 'rgba(255,255,255,0.05)';
+      ctx.fill();
+      ctx.strokeStyle = active ? 'rgba(53,224,200,0.6)' : 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = active ? 1.4 : 1;
+      ctx.stroke();
+      text(it[2], r.x + r.w / 2, r.y + r.h / 2, 14, active ? COL.glow : COL.dim, 'center', '600');
+    });
+
+    if (odc && odc.canvas) {
+      try { ctx.drawImage(odc.canvas, bx, by, bw, bh); } catch (e) { /* 忽略 */ }
+    }
+
+    text('点模式切换 · 点其它位置关闭', W / 2, Math.min(H - 40, by + bh + 34), 12, COL.dim, 'center');
+  }
+
+  /* ---------------- 结算页 ---------------- */
+  function drawOver() {
+    const s = state.overStats;
+    if (!s) return;
+
+    const rank = C.rankFor(save.bestLevel);
+    text(s.endless ? '无尽模式 · 本局结束' : '本局结束',
+      W / 2, H * 0.15, 15, COL.dim, 'center', '600');
+
+    // 主成绩：闯到第 N 关（数字和单位同行居中）
+    const numStr = String(s.cleared);
+    const numW = measure(numStr, 64, '700');
+    const unitW = measure('关', 16, '500');
+    const gap = 8;
+    const startX = (W - (numW + gap + unitW)) / 2;
+    const mainY = H * 0.25;
+    text(numStr, startX, mainY, 64, COL.text, 'left', '700');
+    text('关', startX + numW + gap, mainY + 16, 16, COL.dim, 'left');
+
+    if ((s.isBestLevel || s.isBestSpan) && s.cleared > 0) {
+      text('★ 新纪录', W / 2, H * 0.315, 14, COL.gold, 'center', '700');
+    }
+
+    // 明细
+    const rows = [
+      ['得分', String(s.score)],
+      ['本局最高跨度', s.bestSpan + ' 位'],
+      ['获得经验', '+' + s.xp],
+      ['当前段位', rank.name]
+    ];
+    const startY = H * 0.42;
+    rows.forEach(function (r, i) {
+      const y = startY + i * 32;
+      text(r[0], W / 2 - 112, y, 14, COL.dim, 'left');
+      text(r[1], W / 2 + 112, y, 15, i === 3 ? rank.color : COL.text, 'right', '600');
+    });
+
+    if (s.levelUp) {
+      text('等级提升  Lv.' + s.lv, W / 2, H * 0.60, 15, COL.glow, 'center', '700');
+    }
+
+    // 历史
+    text(s.endless
+      ? '无尽最高 ' + (save.endlessLevel || 0) + ' 关   ·   最高跨度 ' + (save.endlessSpan || 0) + ' 位'
+      : '历史最高 ' + save.bestLevel + ' 关   ·   最高跨度 ' + save.bestSpan + ' 位',
+      W / 2, H * 0.665, 13, COL.dim, 'center');
+
+    if (s.adUsed > 0 || s.shareUsed > 0) {
+      const parts = [];
+      if (s.adUsed > 0) parts.push('广告 ' + s.adUsed + ' 次');
+      if (s.shareUsed > 0) parts.push('分享 ' + s.shareUsed + ' 次');
+      text('本局复活：' + parts.join(' · '), W / 2, H * 0.705, 12, 'rgba(135,148,168,0.7)', 'center');
+    }
+
+    // 结算页好友排行入口（仅微信小游戏有开放数据域）
+    if (odc) {
+      const obw = Math.min(W - 120, 210);
+      const obx = (W - obw) / 2;
+      const oby = H * 0.74;
+      roundRect(obx, oby, obw, 42, 21);
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,201,168,0.4)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      text('好友排行', W / 2, oby + 21, 14, '#ffc9a8', 'center', '700');
+      overBoardBtn = { x: obx, y: oby, w: obw, h: 42 };
+    } else {
+      overBoardBtn = null;
+    }
+
+    const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 340);
+    ctx.globalAlpha = pulse;
+    roundRect(W / 2 - 92, H - 116, 184, 46, 23);
+    ctx.fillStyle = 'rgba(53,224,200,0.14)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(53,224,200,0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    text('再来一局', W / 2, H - 93, 16, COL.glow, 'center', '700');
+    ctx.globalAlpha = 1;
+
+    homeBtn = { x: W / 2 - 70, y: H - 62, w: 140, h: 34 };
+    text('返回首页', W / 2, H - 45, 13, COL.dim, 'center', '600');
+  }
+
+  /* ---------------- 通关庆祝页 ---------------- */
+  function drawCelebrate() {
+    const s = state.overStats || {};
+
+    text('记忆跨度-方块记忆', W / 2, H * 0.14, 12, COL.dim, 'center');
+    text('记忆长度远超常人', W / 2, H * 0.24, 30, COL.text, 'center', '700');
+    text('建议挑战无尽模式', W / 2, H * 0.30, 14, COL.dim, 'center');
+
+    const rows = [
+      ['本局得分', String(s.score || 0)],
+      ['本局最高跨度', (s.bestSpan || 8) + ' 位'],
+      ['获得经验', '+' + (s.xp || 0)]
+    ];
+    const startY = H * 0.37;
+    rows.forEach(function (r, i) {
+      const y = startY + i * 32;
+      text(r[0], W / 2 - 112, y, 14, COL.dim, 'left');
+      text(r[1], W / 2 + 112, y, 15, COL.text, 'right', '600');
+    });
+
+    const bw = Math.min(W - 64, 300);
+    const bh = 52;
+    const bx = (W - bw) / 2;
+    const by = H * 0.56;
+
+    roundRect(bx, by, bw, bh, 26);
+    ctx.fillStyle = 'rgba(53,224,200,0.16)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(53,224,200,0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    text('开始挑战', W / 2, by + bh / 2, 16, COL.glow, 'center', '700');
+    celebrateBtns.endless = { x: bx, y: by, w: bw, h: bh };
+
+    const hy = by + bh + 18;
+    const hw = bw * 0.7;
+    const hx = (W - hw) / 2;
+    roundRect(hx, hy, hw, 40, 20);
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    text('返回首页', W / 2, hy + 20, 14, COL.dim, 'center', '600');
+    celebrateBtns.home = { x: hx, y: hy, w: hw, h: 40 };
+  }
+
+  /* ---------------- 调试钩子（自动化试玩用，不影响游戏） ---------------- */
+  G.__corsi = {
+    state: state,
+    /** 测试用：直接跳到某一关 */
+    jump: function (level) {
+      clearTimers();
+      state.level = Math.max(1, level | 0);
+      nextRound();
+    },
+    layout: function () {
+      const cr = canvas.getBoundingClientRect();
+      return {
+        phase: state.phase,
+        mode: state.mode,
+        boardMode: boardMode,
+        buttons: {
+          classic: startBtn,
+          endless: endlessBtn,
+          board: boardBtn,
+          overBoard: overBoardBtn,
+          home: homeBtn,
+          celebrateEndless: celebrateBtns.endless,
+          celebrateHome: celebrateBtns.home,
+          boardClassicTab: boardTabs.classic,
+          boardEndlessTab: boardTabs.endless
+        },
+        seq: state.seq,
+        inputIdx: state.inputIdx,
+        variant: state.cfg ? state.cfg.variant : 'normal',
+        moveAmp: state.cfg ? state.cfg.moveAmp : 0,
+        distract: state.cfg ? state.cfg.distract : false,
+        level: state.level,
+        score: state.score,
+        cleared: state.cleared,
+        hint: state.hint,
+        over: state.overStats,
+        adLeft: state.adRevivesLeft,
+        shareLeft: state.shareRevivesLeft,
+        adRevives: state.adRevives,
+        shareRevives: state.shareRevives,
+        ad: {
+          cont: adBtns.cont,
+          share: adBtns.share,
+          quit: adBtns.quit,
+          endAt: state.adEndAt,
+          leftMs: Math.max(0, state.adEndAt - performance.now())
+        },
+        rect: { x: cr.left, y: cr.top, w: cr.width, h: cr.height },
+        tileSize: tileSize,
+        tiles: tiles.map(function (t) {
+          return { x: t.x, y: t.y, bx: t.bx, by: t.by, distract: t.distract, glow: t.glow };
+        })
+      };
+    }
+  };
+
+  /* ---------------- 启动 ---------------- */
+  // 微信右上角「转发」菜单 + 分享内容
+  try {
+    if (hasWx && typeof wx.showShareMenu === 'function') {
+      wx.showShareMenu({ withShareTicket: true });
+    }
+    if (hasWx && typeof wx.onShareAppMessage === 'function') {
+      wx.onShareAppMessage(function () {
+        return {
+          title: '来挑战《记忆跨度-方块记忆》！我已经到第 ' + Math.max(1, save.bestLevel) + ' 关'
+        };
+      });
+    }
+  } catch (e) { /* 忽略 */ }
+
+  // 分享没有回调：用「回到前台」判断用户已从分享面板返回
+  try {
+    if (hasWx && typeof wx.onShow === 'function') {
+      wx.onShow(function () {
+        if (!shareRevivePending) return;
+        shareRevivePending = false;
+        // 刚点就触发的 onShow 不算（防止误发奖励）
+        if (Date.now() - shareReviveArmedAt < 300) return;
+        if (state.phase === 'adOffer' && state.shareRevivesLeft > 0) grantShareRevive();
+      });
+    }
+  } catch (e) { /* 忽略 */ }
+
+  // 预加载激励视频广告（微信 + 已配置广告位时）
+  initRewardedAd();
+
+  if (typeof G.addEventListener === 'function') {
+    G.addEventListener('resize', resize);
+  } else if (typeof wx !== 'undefined' && typeof wx.onWindowResize === 'function') {
+    wx.onWindowResize(function () { resize(); });
+  }
+  resize();
+  requestAnimationFrame(frame);
+})();
