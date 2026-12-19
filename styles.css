@@ -1,0 +1,24 @@
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05070a;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 尺寸由 ui.js 按竖屏比例计算，桌面上呈现为居中的手机画框 */
+canvas {
+  display: block;
+  border-radius: 20px;
+  box-shadow: 0 12px 64px rgba(0, 0, 0, 0.78);
+}
