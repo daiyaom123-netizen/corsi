@@ -47,12 +47,12 @@
         bgm = wx.createInnerAudioContext();
         bgm.src = 'audio/bgm.mp3';
         bgm.loop = true;
-        bgm.volume = 0.45;
+        bgm.volume = 0.32;
         bgm.play();
       } else if (typeof Audio !== 'undefined') {
         bgm = new Audio('audio/bgm.mp3');
         bgm.loop = true;
-        bgm.volume = 0.32;
+        bgm.volume = 0.22;
         bgm.play().catch(function () { /* 浏览器自动播放策略 */ });
       }
     } catch (e) { /* 忽略 */ }
@@ -68,6 +68,137 @@
         ensureBgm();
       }
     } catch (e) { /* 忽略 */ }
+  }
+
+  /* ---------------- 音效（WebAudio 合成，不需要音频文件） ---------------- */
+  // 9 个方块对应 C 大调五声音阶（C D E G A），点亮 / 点对时发对应音高
+  const NOTE_FREQ = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 783.99];
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (audioCtx) return audioCtx;
+    try {
+      if (hasWx && typeof wx.createWebAudioContext === 'function') {
+        audioCtx = wx.createWebAudioContext();
+      } else {
+        const AC = (typeof AudioContext !== 'undefined') ? AudioContext
+          : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
+        if (AC) audioCtx = new AC();
+      }
+    } catch (e) { audioCtx = null; }
+    return audioCtx;
+  }
+
+  /** 浏览器要求用户手势后才能出声：第一次点击时 resume */
+  function resumeAudio() {
+    try {
+      const ac = ensureAudio();
+      if (ac && ac.state === 'suspended' && typeof ac.resume === 'function') ac.resume();
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function beep(freq, dur, gain, type, delay) {
+    if (!soundOn) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const t0 = (ac.currentTime || 0) + (delay || 0);
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain || 0.15), t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function playNote(idx, dur, gain) {
+    const f = NOTE_FREQ[((idx % NOTE_FREQ.length) + NOTE_FREQ.length) % NOTE_FREQ.length];
+    beep(f, dur || 0.3, gain || 0.13, 'sine');
+  }
+
+  function playWrong() {
+    beep(150, 0.28, 0.16, 'square');
+  }
+
+  function playClear() {
+    beep(NOTE_FREQ[3], 0.18, 0.11, 'sine', 0);
+    beep(NOTE_FREQ[4], 0.18, 0.11, 'sine', 0.1);
+    beep(NOTE_FREQ[5], 0.34, 0.13, 'sine', 0.2);
+  }
+
+  /* ---------------- 粒子（点对光点 / 庆祝彩带） ---------------- */
+  const particles = [];
+
+  function spawnBurst(x, y, color, n, radius) {
+    const now = performance.now();
+    const r0 = radius || 0;
+    for (let i = 0; i < (n || 8); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 1.0 + Math.random() * 2.6;
+      particles.push({
+        x: x + Math.cos(a) * r0, y: y + Math.sin(a) * r0,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.5,
+        t0: now, life: 380 + Math.random() * 220,
+        size: 2.4 + Math.random() * 2.6, color: color || '#35e0c8',
+        kind: 'spark'
+      });
+    }
+  }
+
+  function spawnConfetti(n, colors) {
+    const now = performance.now();
+    for (let i = 0; i < (n || 60); i++) {
+      particles.push({
+        x: Math.random() * W, y: -20 - Math.random() * H * 0.35,
+        vx: (Math.random() - 0.5) * 1.4, vy: 1.2 + Math.random() * 1.8,
+        t0: now, life: 1600 + Math.random() * 900,
+        size: 4 + Math.random() * 5,
+        color: colors[Math.floor(Math.random() * colors.length)] || '#ffd76a',
+        kind: 'confetti', rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.2
+      });
+    }
+  }
+
+  function updateParticles(now, dt) {
+    if (!particles.length) return;
+    const step = Math.min(48, dt) / 16;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      if (now - p.t0 > p.life) { particles.splice(i, 1); continue; }
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      if (p.kind === 'confetti') { p.vy += 0.012 * step; p.rot += p.vr * step; }
+      else { p.vy += 0.07 * step; }
+    }
+  }
+
+  function drawParticles(now) {
+    if (!particles.length) return;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const k = 1 - (now - p.t0) / p.life;
+      if (k <= 0) continue;
+      ctx.globalAlpha = Math.max(0, Math.min(1, k * 1.6));
+      ctx.fillStyle = p.color;
+      if (p.kind === 'confetti') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.5 + k * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /* ---------------- 好友排行（开放数据域） ---------------- */
@@ -104,23 +235,34 @@
     fn();
   }
 
+  /** 传给开放数据域的「我自己的成绩」，用于显示我的排名 */
+  function boardMe() {
+    return {
+      bestLevel: save.bestLevel || 0,
+      bestSpan: save.bestSpan || 0,
+      endlessLevel: save.endlessLevel || 0,
+      endlessSpan: save.endlessSpan || 0
+    };
+  }
+
   function openBoard(mode) {
     if (!odc) return;
     boardMode = (mode === 'endless') ? 'endless' : 'classic';
     withPrivacy(function () {
       state.showBoard = true;
-      try { odc.postMessage({ type: 'show', mode: boardMode }); } catch (e) { /* 忽略 */ }
+      try { odc.postMessage({ type: 'show', mode: boardMode, me: boardMe() }); } catch (e) { /* 忽略 */ }
     });
   }
 
   function switchBoardMode(mode) {
     if (!odc || boardMode === mode) return;
     boardMode = mode;
-    try { odc.postMessage({ type: 'show', mode: boardMode }); } catch (e) { /* 忽略 */ }
+    try { odc.postMessage({ type: 'show', mode: boardMode, me: boardMe() }); } catch (e) { /* 忽略 */ }
   }
 
   function closeBoard() {
     state.showBoard = false;
+    boardDrag = null;
     try { odc.postMessage({ type: 'hide' }); } catch (e) { /* 忽略 */ }
   }
 
@@ -137,7 +279,7 @@
             { key: 'endlessSpan', value: String(save.endlessSpan || 0) }
           ],
           success: function () {
-            if (odc) { try { odc.postMessage({ type: 'refresh' }); } catch (e) { /* 忽略 */ } }
+            if (odc) { try { odc.postMessage({ type: 'refresh', me: boardMe() }); } catch (e) { /* 忽略 */ } }
           },
           fail: function () { /* 忽略 */ }
         });
@@ -219,6 +361,7 @@
         glow: 0,
         press: 0,
         distract: 0,
+        popAt: 0,
         phaseX: i * 1.7 + (i % 3) * 0.9,   // 每个方块不同相位，漂移轨迹才不整齐
         phaseY: i * 2.3 + (i % 4) * 0.7
       };
@@ -288,10 +431,12 @@
   let endlessBtn = null;     // 开场页「无尽模式」按钮
   let startBtn = null;       // 开场页「经典模式」按钮
   let overBoardBtn = null;   // 结算页「好友排行」按钮
+  let overShareBtn = null;   // 结算页「分享成绩」按钮
   let shareRevivePending = false;   // 已拉起分享、等用户返回
   let shareReviveArmedAt = 0;
   let boardMode = 'classic';        // 排行榜当前模式：classic | endless
   let boardTabs = { classic: null, endless: null };
+  let boardDrag = null;             // 排行榜拖动状态 { startY, lastY, moved }
 
   let save = C.loadSave();
   let prevLevelInfo = C.levelFromXp(save.xp);
@@ -386,7 +531,10 @@
     lead = lead || 620;
     const step = cfg.onMs + cfg.gapMs;
     state.seq.forEach(function (blockIdx, k) {
-      after(lead + k * step, function () { flashTile(blockIdx, 1); });
+      after(lead + k * step, function () {
+        flashTile(blockIdx, 1);
+        playNote(blockIdx, 0.32, 0.11);
+      });
     });
     // 演示结束后尽快允许点击：最后一个方块熄灭（约 260ms）后只留一小段停顿，
     // 不再额外等一整个间隔（原来最后一个方块后还要等 onMs+gapMs+120 ≈ 940ms）。
@@ -418,8 +566,12 @@
     flashTile(blockIdx, 0.55);
 
     if (blockIdx !== expected) {
+      playWrong();
       return onWrong(blockIdx);
     }
+    playNote(blockIdx, 0.22, 0.15);
+    spawnBurst(tiles[blockIdx].x, tiles[blockIdx].y,
+      state.combo >= 2 ? '#ffd76a' : COL.glow, 7 + Math.min(10, state.combo * 2), tileSize * 0.55);
     state.inputIdx++;
     if (state.inputIdx >= len) onSuccess();
   }
@@ -429,6 +581,7 @@
     const gain = C.scoreFor(cfg.length, state.combo);
     state.score += gain;
     state.lastGain = gain;
+    playClear();
     state.runXp += C.xpFor(cfg.length);
     state.combo++;
     if (cfg.length > state.runBestSpan) state.runBestSpan = cfg.length;
@@ -452,6 +605,7 @@
   function showCelebrate() {
     endRun();
     state.phase = 'celebrate';
+    spawnConfetti(70, ['#ffd76a', '#35e0c8', '#ff8f6b', '#5aa9ff', '#ff6b8a']);
   }
 
   function onWrong() {
@@ -473,7 +627,7 @@
   function showBoardOnFailure() {
     if (!odc) return;
     const m = state.mode === 'endless' ? 'endless' : 'classic';
-    try { odc.postMessage({ type: 'show', mode: m }); } catch (e) { /* 忽略 */ }
+    try { odc.postMessage({ type: 'show', mode: m, me: boardMe() }); } catch (e) { /* 忽略 */ }
   }
 
   /* ---------------- 激励视频广告复活 ---------------- */
@@ -539,6 +693,172 @@
 
     // 浏览器兜底：没有原生分享能力时直接给机会（仅原型）
     done();
+  }
+
+  /* ---------------- 分享成绩卡片 ---------------- */
+  // 微信分享图建议 5:4；卡片按 500×400 设计稿画，2 倍分辨率输出
+  const CARD_W = 500;
+  const CARD_H = 400;
+
+  function cardRR(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawShareCard(c, s) {
+    const CW = CARD_W, CH = CARD_H;
+
+    // 背景
+    const g = c.createLinearGradient(0, 0, 0, CH);
+    g.addColorStop(0, '#182130');
+    g.addColorStop(1, '#0b1018');
+    c.fillStyle = g;
+    c.fillRect(0, 0, CW, CH);
+
+    // 边框
+    c.strokeStyle = 'rgba(255,201,168,0.25)';
+    c.lineWidth = 2;
+    cardRR(c, 14, 14, CW - 28, CH - 28, 22);
+    c.stroke();
+
+    // 右侧装饰方块（和游戏棋盘呼应）
+    const pts = [[0.76, 0.16], [0.92, 0.14], [0.82, 0.40], [0.93, 0.52], [0.74, 0.70], [0.90, 0.82]];
+    for (let i = 0; i < pts.length; i++) {
+      const sz = 44;
+      const x = pts[i][0] * CW, y = pts[i][1] * CH + 8;
+      cardRR(c, x - sz / 2, y - sz / 2, sz, sz, 12);
+      if (i === 2) {
+        c.save();
+        c.fillStyle = '#35e0c8';
+        c.shadowColor = 'rgba(53,224,200,0.75)';
+        c.shadowBlur = 28;
+        c.fill();
+        c.restore();
+      } else {
+        c.fillStyle = '#1c2839';
+        c.fill();
+        c.strokeStyle = 'rgba(255,255,255,0.10)';
+        c.lineWidth = 2;
+        c.stroke();
+      }
+    }
+
+    // 标题
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffc9a8';
+    c.font = '700 24px sans-serif';
+    c.fillText('记忆跨度 · 方块记忆', 40, 56);
+
+    c.fillStyle = '#8794a8';
+    c.font = '500 16px sans-serif';
+    c.fillText(s.endless ? '无尽模式 · 本局成绩' : '经典模式 · 本局成绩', 40, 90);
+
+    // 主数字
+    const numStr = String(s.cleared);
+    c.fillStyle = '#f2f7ff';
+    c.font = '700 84px sans-serif';
+    c.fillText(numStr, 40, 176);
+    const nw = c.measureText(numStr).width;
+    c.fillStyle = '#8794a8';
+    c.font = '600 24px sans-serif';
+    c.fillText('关', 40 + nw + 12, 190);
+
+    // 明细
+    c.fillStyle = '#e9eff8';
+    c.font = '600 18px sans-serif';
+    c.fillText('本局最高跨度 ' + s.bestSpan + ' 位', 40, 246);
+
+    c.fillStyle = '#8794a8';
+    c.font = '500 15px sans-serif';
+    c.fillText('得分 ' + s.score + '   ·   获得经验 +' + s.xp, 40, 278);
+
+    // 底部标语
+    c.fillStyle = '#35e0c8';
+    c.font = '700 18px sans-serif';
+    c.fillText('来挑战我 →', 40, CH - 34);
+  }
+
+  /** 生成离屏分享卡片画布（浏览器用临时 canvas） */
+  function makeShareCard() {
+    const s = state.overStats;
+    if (!s) return null;
+    let card = null;
+    try {
+      if (hasWx && typeof wx.createCanvas === 'function') card = wx.createCanvas();
+      else if (typeof document !== 'undefined' && document.createElement) card = document.createElement('canvas');
+    } catch (e) { card = null; }
+    if (!card) return null;
+    try {
+      card.width = CARD_W * 2;
+      card.height = CARD_H * 2;
+      const c = card.getContext('2d');
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      drawShareCard(c, s);
+    } catch (e) { return null; }
+    return card;
+  }
+
+  /** 结算页「分享成绩」：生成卡片图并分享 */
+  function shareScoreCard() {
+    const s = state.overStats;
+    if (!s) return;
+    const card = makeShareCard();
+    if (!card) return;
+
+    const title = (s.endless ? '无尽模式' : '经典模式') +
+      ' · 我在《记忆跨度-方块记忆》闯到第 ' + s.cleared + ' 关，来挑战我！';
+
+    if (hasWx && typeof wx.shareAppMessage === 'function' && typeof wx.canvasToTempFilePath === 'function') {
+      try {
+        wx.canvasToTempFilePath({
+          canvas: card,
+          success: function (res) {
+            try {
+              wx.shareAppMessage({ title: title, imageUrl: res.tempFilePath });
+            } catch (e) { /* 忽略 */ }
+          },
+          fail: function () {
+            try { wx.shareAppMessage({ title: title }); } catch (e) { /* 忽略 */ }
+          }
+        });
+      } catch (e) { /* 忽略 */ }
+      return;
+    }
+
+    // 浏览器：优先系统分享文件，不支持就下载 PNG
+    try {
+      if (card.toBlob) {
+        card.toBlob(function (blob) {
+          if (!blob) return;
+          try {
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File === 'function') {
+              const file = new File([blob], 'corsi-score.png', { type: 'image/png' });
+              const can = (typeof navigator.canShare !== 'function') || navigator.canShare({ files: [file] });
+              if (can) {
+                navigator.share({ files: [file], title: '记忆跨度-方块记忆', text: '来挑战我！' }).catch(function () {});
+                return;
+              }
+            }
+          } catch (e) { /* 落到下载 */ }
+          try {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'corsi-score.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+          } catch (e) { /* 忽略 */ }
+        }, 'image/png');
+      }
+    } catch (e) { /* 忽略 */ }
   }
 
   function initRewardedAd() {
@@ -653,10 +973,11 @@
     const t = tiles[idx];
     if (!t) return;
     t.glow = Math.max(t.glow, strength);
+    t.popAt = performance.now();
   }
 
   function resetGlow() {
-    tiles.forEach(function (t) { t.glow = 0; t.press = 0; t.distract = 0; });
+    tiles.forEach(function (t) { t.glow = 0; t.press = 0; t.distract = 0; t.popAt = 0; });
   }
 
   /** 方块漂移：只在「呈现 / 延迟 / 输入」阶段生效，菜单里归位 */
@@ -712,6 +1033,7 @@
   }
 
   function handlePointer(clientX, clientY) {
+    resumeAudio();
     // 浏览器里画布可能不在原点；小游戏里画布铺满全屏，偏移为 0
     const rect = (typeof canvas.getBoundingClientRect === 'function')
       ? canvas.getBoundingClientRect()
@@ -719,11 +1041,11 @@
     const px = clientX - rect.left;
     const py = clientY - rect.top;
 
-    // 排行榜弹层打开时：点模式标签切换，点其它位置关闭
+    // 排行榜弹层打开时：点模式标签切换；按住上下滑滚动；点其它位置松手时关闭
     if (state.showBoard) {
       if (hitRect(boardTabs.classic, px, py)) { switchBoardMode('classic'); return; }
       if (hitRect(boardTabs.endless, px, py)) { switchBoardMode('endless'); return; }
-      closeBoard();
+      boardDrag = { startY: py, lastY: py, moved: false };
       return;
     }
 
@@ -737,6 +1059,7 @@
     if (state.phase === 'over') {
       if (hitRect(homeBtn, px, py)) { goReady(); return; }
       if (hitRect(overBoardBtn, px, py)) { openBoard(state.mode === 'endless' ? 'endless' : 'classic'); return; }
+      if (hitRect(overShareBtn, px, py)) { shareScoreCard(); return; }
       if (state.mode === 'endless') startEndless();
       else startRun();
       return;
@@ -760,19 +1083,60 @@
     }
   }
 
+  function boardPointerMove(clientX, clientY) {
+    if (!state.showBoard || !boardDrag) return;
+    const rect = (typeof canvas.getBoundingClientRect === 'function')
+      ? canvas.getBoundingClientRect()
+      : { left: 0, top: 0 };
+    const py = clientY - rect.top;
+    const dy = boardDrag.lastY - py;
+    if (Math.abs(py - boardDrag.startY) > 5) boardDrag.moved = true;
+    boardDrag.lastY = py;
+    if (dy && odc) {
+      try { odc.postMessage({ type: 'scroll', dy: dy }); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  function boardPointerUp() {
+    if (!boardDrag) return;
+    const drag = boardDrag;
+    boardDrag = null;
+    if (!state.showBoard) return;
+    if (drag.moved) return;      // 拖动结束不关闭
+    closeBoard();
+  }
+
   /* 输入绑定：小游戏用 wx.onTouchStart（canvas 是原生对象，挂不上 DOM 事件），
-     浏览器用 pointerdown。 */
+     浏览器用 pointer 事件。 */
   if (typeof wx !== 'undefined' && wx && typeof wx.onTouchStart === 'function') {
     wx.onTouchStart(function (e) {
       const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
       if (!t) return;
       handlePointer(t.clientX, t.clientY);
     });
+    if (typeof wx.onTouchMove === 'function') {
+      wx.onTouchMove(function (e) {
+        const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+        if (t) boardPointerMove(t.clientX, t.clientY);
+      });
+    }
+    if (typeof wx.onTouchEnd === 'function') {
+      wx.onTouchEnd(function () { boardPointerUp(); });
+    }
   } else {
     canvas.addEventListener('pointerdown', function (ev) {
       ev.preventDefault();
       handlePointer(ev.clientX, ev.clientY);
     }, { passive: false });
+    canvas.addEventListener('pointermove', function (ev) {
+      if (boardDrag) {
+        ev.preventDefault();
+        boardPointerMove(ev.clientX, ev.clientY);
+      }
+    }, { passive: false });
+    if (typeof G.addEventListener === 'function') {
+      G.addEventListener('pointerup', function () { boardPointerUp(); });
+    }
   }
 
   /* ---------------- 绘制工具 ---------------- */
@@ -828,6 +1192,7 @@
     // 漂移与干扰
     applyMotion(t);
     updateDistract(t);
+    updateParticles(t, dt);
 
     if (state.phase === 'adPlaying' && performance.now() >= state.adEndAt) {
       finishAd();
@@ -841,6 +1206,7 @@
       if (state.showBoard) drawBoardOverlay();
     } else if (state.phase === 'celebrate') {
       drawCelebrate();
+      drawParticles(t);
     } else if (state.phase === 'adOffer') {
       drawBoard(false);
       drawAdOffer();
@@ -851,6 +1217,7 @@
       drawBoard(true);
       drawBanner(t);
       drawHint(t);
+      drawParticles(t);
     }
 
     requestAnimationFrame(frame);
@@ -895,7 +1262,12 @@
     const r = Math.max(7, tileSize * 0.22);
 
     tiles.forEach(function (tl) {
-      const scale = 1 + tl.glow * 0.16 + tl.press * 0.06;
+      const now = performance.now();
+      let scale = 1 + tl.glow * 0.10 + tl.press * 0.06;
+      if (tl.popAt) {
+        const p = Math.min(1, (now - tl.popAt) / 260);
+        scale += (1 - p) * (1 - p) * 0.20;      // 点亮瞬间弹一下，然后收回
+      }
       const s2 = tileSize * scale;
       const x = tl.x - s2 / 2;
       const y = tl.y - s2 / 2;
@@ -1186,7 +1558,7 @@
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    text(soundOn ? '音乐 开' : '音乐 关', soundBtn.x + soundBtn.w / 2, soundBtn.y + soundBtn.h / 2,
+    text(soundOn ? '声音 开' : '声音 关', soundBtn.x + soundBtn.w / 2, soundBtn.y + soundBtn.h / 2,
       12, soundOn ? COL.glow : COL.dim, 'center', '600');
 
     // 两个入口：经典模式（主线 20 关）/ 无尽模式 —— 放在数据卡正下方，放大、提亮
@@ -1277,7 +1649,7 @@
   /* ---------------- 结算页 ---------------- */
   function drawOver() {
     const s = state.overStats;
-    if (!s) return;
+    if (!s) { overBoardBtn = null; overShareBtn = null; return; }
 
     const rank = C.rankFor(save.bestLevel);
     text(s.endless ? '无尽模式 · 本局结束' : '本局结束',
@@ -1328,21 +1700,47 @@
       text('本局复活：' + parts.join(' · '), W / 2, H * 0.705, 12, 'rgba(135,148,168,0.7)', 'center');
     }
 
-    // 结算页好友排行入口（仅微信小游戏有开放数据域）
+    // 结算页按钮：好友排行（仅微信有开放数据域）+ 分享成绩
+    const rowW = Math.min(W - 64, 280);
+    const rowH = 42;
+    const rowY = H * 0.74;
+    const rowX = (W - rowW) / 2;
+
     if (odc) {
-      const obw = Math.min(W - 120, 210);
-      const obx = (W - obw) / 2;
-      const oby = H * 0.74;
-      roundRect(obx, oby, obw, 42, 21);
+      const half = (rowW - 10) / 2;
+
+      // 好友排行
+      roundRect(rowX, rowY, half, rowH, rowH / 2);
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(255,201,168,0.4)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text('好友排行', W / 2, oby + 21, 14, '#ffc9a8', 'center', '700');
-      overBoardBtn = { x: obx, y: oby, w: obw, h: 42 };
+      text('好友排行', rowX + half / 2, rowY + rowH / 2, 14, '#ffc9a8', 'center', '700');
+      overBoardBtn = { x: rowX, y: rowY, w: half, h: rowH };
+
+      // 分享成绩
+      const sx = rowX + half + 10;
+      roundRect(sx, rowY, half, rowH, rowH / 2);
+      ctx.fillStyle = 'rgba(53,224,200,0.10)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(53,224,200,0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      text('分享成绩', sx + half / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700');
+      overShareBtn = { x: sx, y: rowY, w: half, h: rowH };
     } else {
       overBoardBtn = null;
+      const sw = Math.min(W - 120, 210);
+      const sx = (W - sw) / 2;
+      roundRect(sx, rowY, sw, rowH, rowH / 2);
+      ctx.fillStyle = 'rgba(53,224,200,0.10)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(53,224,200,0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      text('分享成绩', W / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700');
+      overShareBtn = { x: sx, y: rowY, w: sw, h: rowH };
     }
 
     const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 340);
@@ -1408,6 +1806,8 @@
   /* ---------------- 调试钩子（自动化试玩用，不影响游戏） ---------------- */
   G.__corsi = {
     state: state,
+    /** 测试用：生成当前结算成绩的分享卡片画布 */
+    shareCard: makeShareCard,
     /** 测试用：直接跳到某一关 */
     jump: function (level) {
       clearTimers();
@@ -1425,6 +1825,7 @@
           endless: endlessBtn,
           board: boardBtn,
           overBoard: overBoardBtn,
+          overShare: overShareBtn,
           home: homeBtn,
           celebrateEndless: celebrateBtns.endless,
           celebrateHome: celebrateBtns.home,
