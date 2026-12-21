@@ -449,6 +449,7 @@
     lastGain: 0,
     hint: '',
     hintWarn: false,
+    justPassed: false,     // 刚刚通关（过关反馈阶段方块继续漂移，不归位）
     adRevivesLeft: 0,      // 本局剩余广告复活次数
     shareRevivesLeft: 0,   // 本局剩余分享复活次数
     adRevives: 0,
@@ -599,6 +600,7 @@
     state.level = 1;
     state.score = 0;
     state.combo = 0;
+    state.justPassed = false;
     state.runXp = 0;
     state.runBestSpan = 0;
     state.cleared = 0;
@@ -659,6 +661,7 @@
 
   function nextRound() {
     clearTimers();
+    state.justPassed = false;
     state.cfg = state.mode === 'endless' ? C.endlessConfig(state.level) : C.levelConfig(state.level);
 
     // 进入新一轮时弹一个横幅，明确告诉玩家"这是新东西，不是上一轮重播"。
@@ -759,6 +762,7 @@
     state.cleared = state.level;
     state.level++;
     checkAchievements();
+    state.justPassed = true;
     state.phase = 'feedback';
     state.hint = '过关  +' + gain + (state.combo > 1 ? '   连击 x' + state.combo : '');
     state.hintWarn = false;
@@ -783,6 +787,7 @@
   function onWrong() {
     vibrateError();
     state.combo = 0;
+    state.justPassed = false;
     state.phase = 'feedback';
     state.hint = '点错了';
     state.hintWarn = true;
@@ -1193,8 +1198,11 @@
   /** 方块漂移：只在「呈现 / 延迟 / 输入」阶段生效，菜单里归位 */
   function applyMotion(now) {
     const cfg = state.cfg;
+    // 移动关卡：过关反馈阶段也继续漂移（不回到初始位置），直接带进下一关。
+    // 答错 / 失败 / 复活 / 菜单等阶段仍归位。
     const active = !!cfg && cfg.moveAmp > 0 &&
-      (state.phase === 'showing' || state.phase === 'delay' || state.phase === 'input');
+      (state.phase === 'showing' || state.phase === 'delay' || state.phase === 'input' ||
+        (state.phase === 'feedback' && state.justPassed));
     const amp = active ? cfg.moveAmp * board.size : 0;
     tiles.forEach(function (t) {
       if (amp <= 0) {
