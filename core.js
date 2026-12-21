@@ -181,7 +181,8 @@
       endlessLevel: (d && d.endlessLevel) || 0,
       endlessSpan: (d && d.endlessSpan) || 0,
       xp: (d && d.xp) || 0,
-      runs: (d && d.runs) || 0
+      runs: (d && d.runs) || 0,
+      achievements: (d && d.achievements && typeof d.achievements === 'object') ? d.achievements : {}
     };
   }
 
