@@ -47,13 +47,21 @@
     } catch (e) { /* 不支持就跳过 */ }
   }
 
-  /* ---------------- 背景音乐 ---------------- */
+  /* ---------------- 背景音乐 / 音效（各自独立开关） ---------------- */
   let bgm = null;
-  let soundOn = true;
-  try { soundOn = G.localStorage.getItem('corsi.sound') !== '0'; } catch (e) { /* 忽略 */ }
+  let bgmOn = true;    // 背景音乐
+  let sfxOn = true;    // 音效
+  try {
+    // 以前的 corsi.sound 同时管两个；迁移时作为两者的默认值
+    const old = G.localStorage.getItem('corsi.sound');
+    const b = G.localStorage.getItem('corsi.bgm');
+    const s = G.localStorage.getItem('corsi.sfx');
+    bgmOn = (b !== null ? b !== '0' : old !== '0');
+    sfxOn = (s !== null ? s !== '0' : old !== '0');
+  } catch (e) { /* 忽略 */ }
 
   function ensureBgm() {
-    if (!soundOn) return;
+    if (!bgmOn) return;
     if (bgm) {
       try { bgm.play(); } catch (e) { /* 忽略 */ }
       return;
@@ -74,9 +82,9 @@
     } catch (e) { /* 忽略 */ }
   }
 
-  function setSound(v) {
-    soundOn = v;
-    try { G.localStorage.setItem('corsi.sound', v ? '1' : '0'); } catch (e) { /* 忽略 */ }
+  function setBgmOn(v) {
+    bgmOn = v;
+    try { G.localStorage.setItem('corsi.bgm', v ? '1' : '0'); } catch (e) { /* 忽略 */ }
     try {
       if (bgm) {
         if (v) bgm.play(); else bgm.pause();
@@ -84,6 +92,11 @@
         ensureBgm();
       }
     } catch (e) { /* 忽略 */ }
+  }
+
+  function setSfxOn(v) {
+    sfxOn = v;
+    try { G.localStorage.setItem('corsi.sfx', v ? '1' : '0'); } catch (e) { /* 忽略 */ }
   }
 
   /* ---------------- 音效（WebAudio 合成，不需要音频文件） ---------------- */
@@ -114,7 +127,7 @@
   }
 
   function beep(freq, dur, gain, type, delay) {
-    if (!soundOn) return;
+    if (!sfxOn) return;
     const ac = ensureAudio();
     if (!ac) return;
     try {
@@ -304,6 +317,8 @@
   }
 
   let soundBtn = null;
+  let bgmBtn = null;      // 首页「音乐」开关
+  let sfxBtn = null;      // 首页「音效」开关
   let boardBtn = null;
 
   /* ---------------- 配色 ---------------- */
@@ -437,6 +452,8 @@
     nextDistractAt: 0,
     lastRound: -1,        // 用于判断"进入新一轮"
     bannerText: '',
+    bannerSub: '',
+    bannerStart: 0,
     bannerUntil: 0,
     showBoard: false,     // 好友排行榜弹层
     // 结算用
@@ -458,6 +475,23 @@
 
   let save = C.loadSave();
   let prevLevelInfo = C.levelFromXp(save.xp);
+
+  /* ---------------- 新机制首次提示（每个机制只提示一次） ---------------- */
+  const MECH_GUIDE = {
+    1: { title: '方块开始移动', sub: '方块会边闪边移动，记住它们最后的位置' },
+    2: { title: '干扰闪出现', sub: '红色闪光是干扰，不是出题顺序，别被它骗了' },
+    3: { title: '倒背', sub: '要按闪亮顺序的反方向点回去' },
+    4: { title: '记忆方块数量增加', sub: '本关跨度升到 7 位，后面还有 8 位' }
+  };
+  let mechSeen = {};
+  try {
+    const rawSeen = G.localStorage.getItem('corsi.mechSeen');
+    mechSeen = rawSeen ? (JSON.parse(rawSeen) || {}) : {};
+  } catch (e) { mechSeen = {}; }
+
+  let lastPhase = '';
+  let phaseAt = 0;        // 当前 phase 的开始时间（进场动画用）
+  let runEnterAt = 0;     // 一局开始的淡入起点
 
   /* ---------------- 计时器管理 ---------------- */
   let timers = [];
@@ -481,6 +515,8 @@
     state.shareRevives = 0;
     state.lastRound = -1;
     state.bannerText = '';
+    state.bannerSub = '';
+    state.bannerStart = 0;
     state.bannerUntil = 0;
     state.showBoard = false;
     state.overStats = null;
@@ -492,6 +528,7 @@
     state.mode = 'campaign';
     resetRun();
     prevLevelInfo = C.levelFromXp(save.xp);
+    runEnterAt = performance.now();
     nextRound();
   }
 
@@ -502,6 +539,7 @@
     state.mode = 'endless';
     resetRun();
     prevLevelInfo = C.levelFromXp(save.xp);
+    runEnterAt = performance.now();
     nextRound();
   }
 
@@ -515,6 +553,8 @@
     state.seq = [];
     state.overStats = null;
     state.bannerText = '';
+    state.bannerSub = '';
+    state.bannerStart = 0;
     state.bannerUntil = 0;
   }
 
@@ -526,11 +566,25 @@
     // 横幅期间绝对不能开始闪 —— 否则字盖在方块上，玩家看不清是谁在闪。
     // 无尽模式没有「轮」的概念，不弹横幅。
     let lead = 620;
+    state.bannerSub = '';
     if (state.mode === 'campaign' && state.cfg.round !== state.lastRound) {
       state.lastRound = state.cfg.round;
-      state.bannerText = '第 ' + (state.cfg.round + 1) + ' 轮 · ' + C.roundTitle(state.cfg.round);
-      state.bannerUntil = performance.now() + 2400;
-      lead = 2400 + 260;   // 等横幅彻底消失后再开始闪
+      const guide = MECH_GUIDE[state.cfg.round];
+      const bannerStart = performance.now();
+      state.bannerStart = bannerStart;
+      if (guide && !mechSeen[state.cfg.round]) {
+        // 第一次遇到这个机制：除了标题，再多说一句解释它是什么
+        mechSeen[state.cfg.round] = 1;
+        try { G.localStorage.setItem('corsi.mechSeen', JSON.stringify(mechSeen)); } catch (e) { /* 忽略 */ }
+        state.bannerText = guide.title;
+        state.bannerSub = guide.sub;
+        state.bannerUntil = bannerStart + 2800;
+        lead = 2800 + 300;
+      } else {
+        state.bannerText = '第 ' + (state.cfg.round + 1) + ' 轮 · ' + C.roundTitle(state.cfg.round);
+        state.bannerUntil = bannerStart + 2400;
+        lead = 2400 + 260;   // 等横幅彻底消失后再开始闪
+      }
     }
 
     state.seq = C.generateSequence(C.BOARD.length, state.cfg.length);
@@ -1068,7 +1122,8 @@
     }
 
     if (state.phase === 'ready') {
-      if (hitRect(soundBtn, px, py)) { setSound(!soundOn); return; }
+      if (hitRect(bgmBtn, px, py)) { setBgmOn(!bgmOn); return; }
+      if (hitRect(sfxBtn, px, py)) { setSfxOn(!sfxOn); return; }
       if (hitRect(boardBtn, px, py)) { openBoard('classic'); return; }
       if (hitRect(startBtn, px, py)) { startRun(); return; }
       if (hitRect(endlessBtn, px, py)) { startEndless(); return; }
@@ -1189,9 +1244,39 @@
   /* ---------------- 主渲染 ---------------- */
   let lastT = 0;
 
+  /** 黑幕淡出：startAt 起 dur 毫秒内遮罩透明度 1→0 */
+  function fadeOverlay(t, startAt, dur) {
+    if (!startAt) return;
+    const p = Math.min(1, Math.max(0, (t - startAt) / (dur || 300)));
+    if (p >= 1) return;
+    const e = 1 - Math.pow(1 - p, 3);
+    ctx.save();
+    ctx.globalAlpha = 1 - e;
+    ctx.fillStyle = '#05080c';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  /** 从下方滑入：dur 毫秒内 translate y 从 dy 到 0 */
+  function slideIn(t, startAt, dur, dy, draw) {
+    const p = Math.min(1, Math.max(0, (t - startAt) / (dur || 300)));
+    if (p >= 1) { draw(); return; }
+    const e = 1 - Math.pow(1 - p, 3);
+    ctx.save();
+    ctx.translate(0, (1 - e) * (dy || 24));
+    draw();
+    ctx.restore();
+  }
+
   function frame(t) {
     const dt = lastT ? Math.min(48, t - lastT) : 16;
     lastT = t;
+
+    // 阶段切换时记录时间（进场动画用）
+    if (state.phase !== lastPhase) {
+      lastPhase = state.phase;
+      phaseAt = t;
+    }
 
     // 背景
     const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -1219,15 +1304,18 @@
     if (state.phase === 'ready') {
       drawReady();
       if (state.showBoard) drawBoardOverlay();
+      fadeOverlay(t, phaseAt, 260);
     } else if (state.phase === 'over') {
-      drawOver();
+      slideIn(t, phaseAt, 320, 26, drawOver);
       if (state.showBoard) drawBoardOverlay();
+      fadeOverlay(t, phaseAt, 320);
     } else if (state.phase === 'celebrate') {
-      drawCelebrate();
-      drawParticles(t);
+      slideIn(t, phaseAt, 360, 30, function () { drawCelebrate(); drawParticles(t); });
+      fadeOverlay(t, phaseAt, 360);
     } else if (state.phase === 'adOffer') {
       drawBoard(false);
-      drawAdOffer();
+      slideIn(t, phaseAt, 280, 22, drawAdOffer);
+      fadeOverlay(t, phaseAt, 280);
     } else if (state.phase === 'adPlaying') {
       drawAdPlaying();
     } else {
@@ -1236,6 +1324,8 @@
       drawBanner(t);
       drawHint(t);
       drawParticles(t);
+      fadeOverlay(t, runEnterAt, 380);                    // 开始一局的淡入
+      if (state.phase === 'showing') fadeOverlay(t, phaseAt, 220);   // 过关后进入下一关
     }
 
     requestAnimationFrame(frame);
@@ -1365,13 +1455,15 @@
     if (!state.bannerText || now > state.bannerUntil) return;
 
     const left = state.bannerUntil - now;
+    const elapsed = now - (state.bannerStart || 0);
     let a = 1;
     if (left < 500) a = left / 500;              // 淡出
-    else if (left > 1900) a = (2400 - left) / 500; // 淡入
+    else if (elapsed < 500) a = elapsed / 500;   // 淡入
     a = Math.max(0, Math.min(1, a));
 
+    const hasSub = !!state.bannerSub;
     const bw = Math.min(W - 48, 310);
-    const bh = 58;
+    const bh = hasSub ? 82 : 58;
     const bx = (W - bw) / 2;
     // 放在棋盘上方的空白区，绝不压住方块
     const by = Math.max(HUD_TOP + (HUD_Y - 44), board.y - bh - 18);
@@ -1384,7 +1476,12 @@
     ctx.lineWidth = 1.3;
     ctx.stroke();
 
-    text(state.bannerText, W / 2, by + bh / 2, 15, '#ffc9a8', 'center', '700');
+    if (hasSub) {
+      text(state.bannerText, W / 2, by + 27, 15, '#ffc9a8', 'center', '700');
+      text(state.bannerSub, W / 2, by + 54, 12, '#c7d2e2', 'center', '500');
+    } else {
+      text(state.bannerText, W / 2, by + bh / 2, 15, '#ffc9a8', 'center', '700');
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -1569,16 +1666,23 @@
     ctx.fillStyle = COL.glow;
     ctx.fill();
 
-    // 音乐开关（左上角，避开刘海/状态栏）
-    soundBtn = { x: 14, y: Math.max(14, SAFE_TOP + 4), w: 92, h: 32 };
-    roundRect(soundBtn.x, soundBtn.y, soundBtn.w, soundBtn.h, 16);
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    text(soundOn ? '声音 开' : '声音 关', soundBtn.x + soundBtn.w / 2, soundBtn.y + soundBtn.h / 2,
-      12, soundOn ? COL.glow : COL.dim, 'center', '600');
+    // 音乐 / 音效 开关（左上角，避开刘海/状态栏）
+    const topY = Math.max(14, SAFE_TOP + 4);
+    const sW = 82, sGap = 8, sH = 32;
+    bgmBtn = { x: 14, y: topY, w: sW, h: sH };
+    sfxBtn = { x: 14 + sW + sGap, y: topY, w: sW, h: sH };
+    soundBtn = bgmBtn;    // 兼容旧的调试字段
+    [[bgmBtn, '音乐', bgmOn], [sfxBtn, '音效', sfxOn]].forEach(function (it) {
+      const r = it[0];
+      roundRect(r.x, r.y, r.w, r.h, 16);
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fill();
+      ctx.strokeStyle = it[2] ? 'rgba(53,224,200,0.35)' : 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      text(it[1] + ' ' + (it[2] ? '开' : '关'), r.x + r.w / 2, r.y + r.h / 2,
+        12, it[2] ? COL.glow : COL.dim, 'center', '600');
+    });
 
     // 两个入口：经典模式（主线 20 关）/ 无尽模式 —— 放在数据卡正下方，放大、提亮
     const gap = 14;
@@ -1670,12 +1774,17 @@
     const s = state.overStats;
     if (!s) { overBoardBtn = null; overShareBtn = null; return; }
 
+    // 数字滚动：进入结算页后 700ms 从 0 涨到实际值
+    const rollP = Math.min(1, Math.max(0, (performance.now() - phaseAt) / 700));
+    const rollE = 1 - Math.pow(1 - rollP, 3);
+    const num = function (v) { return Math.round(v * rollE); };
+
     const rank = C.rankFor(save.bestLevel);
     text(s.endless ? '无尽模式 · 本局结束' : '本局结束',
       W / 2, H * 0.15, 15, COL.dim, 'center', '600');
 
     // 主成绩：闯到第 N 关（数字和单位同行居中）
-    const numStr = String(s.cleared);
+    const numStr = String(num(s.cleared));
     const numW = measure(numStr, 64, '700');
     const unitW = measure('关', 16, '500');
     const gap = 8;
@@ -1690,9 +1799,9 @@
 
     // 明细
     const rows = [
-      ['得分', String(s.score)],
-      ['本局最高跨度', s.bestSpan + ' 位'],
-      ['获得经验', '+' + s.xp],
+      ['得分', String(num(s.score))],
+      ['本局最高跨度', num(s.bestSpan) + ' 位'],
+      ['获得经验', '+' + num(s.xp)],
       ['当前段位', rank.name]
     ];
     const startY = H * 0.42;
@@ -1781,14 +1890,18 @@
   function drawCelebrate() {
     const s = state.overStats || {};
 
+    const rollP = Math.min(1, Math.max(0, (performance.now() - phaseAt) / 700));
+    const rollE = 1 - Math.pow(1 - rollP, 3);
+    const num = function (v) { return Math.round(v * rollE); };
+
     text('记忆跨度-方块记忆', W / 2, H * 0.14, 12, COL.dim, 'center');
     text('记忆长度远超常人', W / 2, H * 0.24, 30, COL.text, 'center', '700');
     text('建议挑战无尽模式', W / 2, H * 0.30, 14, COL.dim, 'center');
 
     const rows = [
-      ['本局得分', String(s.score || 0)],
-      ['本局最高跨度', (s.bestSpan || 8) + ' 位'],
-      ['获得经验', '+' + (s.xp || 0)]
+      ['本局得分', String(num(s.score || 0))],
+      ['本局最高跨度', num(s.bestSpan || 8) + ' 位'],
+      ['获得经验', '+' + num(s.xp || 0)]
     ];
     const startY = H * 0.37;
     rows.forEach(function (r, i) {
@@ -1840,6 +1953,7 @@
         mode: state.mode,
         boardMode: boardMode,
         safe: { top: SAFE_TOP, bottom: SAFE_BOTTOM, hudY: HUD_Y },
+        phaseAge: Math.max(0, Math.round(performance.now() - phaseAt)),
         buttons: {
           classic: startBtn,
           endless: endlessBtn,
@@ -1847,6 +1961,8 @@
           overBoard: overBoardBtn,
           overShare: overShareBtn,
           sound: soundBtn,
+          bgm: bgmBtn,
+          sfx: sfxBtn,
           home: homeBtn,
           celebrateEndless: celebrateBtns.endless,
           celebrateHome: celebrateBtns.home,
