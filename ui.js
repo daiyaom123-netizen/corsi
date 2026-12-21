@@ -371,6 +371,9 @@
   let board = { x: 0, y: 0, size: 0 };
   let tiles = [];
   let tileSize = 48;
+  // 每个方块轻微的倾斜角度（弧度）和大小差异，看起来像手工散落摆放
+  const TILE_ROT = [-0.12, 0.07, -0.05, 0.09, -0.10, 0.05, -0.09, 0.14, -0.03];
+  const TILE_SIZE_K = [1.0, 1.06, 0.95, 1.03, 0.97, 1.05, 0.94, 1.02, 0.99];
 
   function computeLayout() {
     const padX = 18;
@@ -395,6 +398,8 @@
         press: 0,
         distract: 0,
         popAt: 0,
+        rot: TILE_ROT[i] || 0,
+        sizeK: TILE_SIZE_K[i] || 1,
         phaseX: i * 1.7 + (i % 3) * 0.9,   // 每个方块不同相位，漂移轨迹才不整齐
         phaseY: i * 2.3 + (i % 4) * 0.7
       };
@@ -1518,9 +1523,15 @@
         const p = Math.min(1, (now - tl.popAt) / 260);
         scale += (1 - p) * (1 - p) * 0.20;      // 点亮瞬间弹一下，然后收回
       }
-      const s2 = tileSize * scale;
+      const s2 = tileSize * scale * (tl.sizeK || 1);
       const x = tl.x - s2 / 2;
       const y = tl.y - s2 / 2;
+
+      // 绕自身中心轻微旋转（带一点呼吸式摆动）
+      ctx.save();
+      ctx.translate(tl.x, tl.y);
+      ctx.rotate((tl.rot || 0) + Math.sin(now / 1100 + (tl.phaseX || 0)) * 0.015);
+      ctx.translate(-tl.x, -tl.y);
 
       // 发光
       if (tl.glow > 0.02) {
@@ -1574,6 +1585,7 @@
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+      ctx.restore();
     });
   }
 
@@ -2206,7 +2218,7 @@
         rect: { x: cr.left, y: cr.top, w: cr.width, h: cr.height },
         tileSize: tileSize,
         tiles: tiles.map(function (t) {
-          return { x: t.x, y: t.y, bx: t.bx, by: t.by, distract: t.distract, glow: t.glow };
+          return { x: t.x, y: t.y, bx: t.bx, by: t.by, distract: t.distract, glow: t.glow, rot: t.rot, sizeK: t.sizeK };
         })
       };
     }
