@@ -20,6 +20,22 @@
   /* ---------------- 平台能力（微信小游戏 / 浏览器） ---------------- */
   const hasWx = typeof wx !== 'undefined' && wx;
 
+  /* ---------------- 安全区 / 胶囊按钮（由 wx-shim 提供） ---------------- */
+  // 微信小游戏右上角有胶囊按钮，刘海屏顶部还有安全区；HUD 要避开它们。
+  // 浏览器里 __safe 不存在，全部按 0 处理，布局与以前一致。
+  let SAFE_TOP = 0, SAFE_BOTTOM = 0;
+  let HUD_Y = 44;              // HUD 文字基准线（原来固定 44）
+
+  function readSafe() {
+    const sf = (G.__safe && typeof G.__safe === 'object') ? G.__safe : null;
+    SAFE_TOP = sf ? Math.max(0, Number(sf.top) || 0) : 0;
+    SAFE_BOTTOM = sf ? Math.max(0, Number(sf.bottom) || 0) : 0;
+    const cb = sf ? Number(sf.capsuleBottom) || 0 : 0;
+    // HUD 最上面的小字约在 HUD_Y - 28，放到胶囊/安全区下方
+    HUD_Y = Math.max(44, SAFE_TOP + 34, cb ? cb + 34 : 0);
+  }
+  readSafe();
+
   /** 点错时的触感反馈：小游戏用 wx.vibrateShort，浏览器用 navigator.vibrate */
   function vibrateError() {
     try {
@@ -309,6 +325,7 @@
   let W = 0, H = 0, DPR = 1;
 
   function resize() {
+    readSafe();
     const vw = G.innerWidth || 430;
     const vh = G.innerHeight || 860;
     // 浏览器里是 9:19.5 的手机画框；小游戏里 canvas 就是全屏，由平台层强制覆盖
@@ -342,12 +359,13 @@
 
   function computeLayout() {
     const padX = 18;
+    const hudTop = HUD_TOP + (HUD_Y - 44);
     const availW = Math.max(200, W - padX * 2);
-    const availH = Math.max(200, H - HUD_TOP - HUD_BOTTOM);
+    const availH = Math.max(200, H - hudTop - HUD_BOTTOM - SAFE_BOTTOM);
     const size = Math.min(availW, availH);
     board.size = size;
     board.x = (W - size) / 2;
-    board.y = HUD_TOP + (availH - size) / 2;
+    board.y = hudTop + (availH - size) / 2;
     tileSize = Math.max(34, Math.min(size * 0.15, 68));
     tiles = C.BOARD.map(function (p, i) {
       const bx = board.x + p[0] * size;
@@ -1225,7 +1243,7 @@
 
   /* ---------------- HUD ---------------- */
   function drawHud() {
-    const y = 44;
+    const y = HUD_Y;
     // 关卡：第 N 关（同一行，数字放大）
     const lvStr = String(state.level);
     let x = 22;
@@ -1338,7 +1356,7 @@
       alpha = 0.72 + 0.28 * Math.sin(t / 320);
     }
     ctx.globalAlpha = alpha;
-    text(state.hint, W / 2, H - 40, 17, color, 'center', '600');
+    text(state.hint, W / 2, H - 40 - SAFE_BOTTOM, 17, color, 'center', '600');
     ctx.globalAlpha = 1;
   }
 
@@ -1356,7 +1374,7 @@
     const bh = 58;
     const bx = (W - bw) / 2;
     // 放在棋盘上方的空白区，绝不压住方块
-    const by = Math.max(96, board.y - bh - 18);
+    const by = Math.max(HUD_TOP + (HUD_Y - 44), board.y - bh - 18);
 
     ctx.globalAlpha = a;
     roundRect(bx, by, bw, bh, 14);
@@ -1380,9 +1398,10 @@
     const adLeft = adOk ? state.adRevivesLeft : 0;
     const shareLeft = shareOk ? state.shareRevivesLeft : 0;
 
-    // 标题
-    text('这一关没记住', W / 2, 44, 13, COL.warn, 'center', '600');
-    text('第 ' + state.level + ' 关', W / 2, 74, 24, COL.text, 'center', '700');
+    // 标题（避开微信胶囊 / 安全区）
+    const topShift = HUD_Y - 44;
+    text('这一关没记住', W / 2, 44 + topShift, 13, COL.warn, 'center', '600');
+    text('第 ' + state.level + ' 关', W / 2, 74 + topShift, 24, COL.text, 'center', '700');
 
     // 按钮（贴底排列）
     const buttons = [];
@@ -1397,7 +1416,7 @@
     const btnH = 46;
     const btnGap = 10;
     const totalBtnH = buttons.length * btnH + (buttons.length - 1) * btnGap;
-    const buttonsY = H - 18 - totalBtnH;
+    const buttonsY = H - 18 - SAFE_BOTTOM - totalBtnH;
 
     // 按钮上方一行：错误提示 / 剩余复活机会
     const infoY = buttonsY - 26;
@@ -1413,7 +1432,7 @@
     }
 
     // 好友排行（当前模式）：在标题与按钮之间自适应大小
-    const topY = 96;
+    const topY = 96 + topShift;
     const availH = Math.max(80, buttonsY - 40 - topY);
     let rankW = Math.min(W - 64, 280);
     if (rankW * 470 / 320 > availH) rankW = availH * 320 / 470;
@@ -1550,8 +1569,8 @@
     ctx.fillStyle = COL.glow;
     ctx.fill();
 
-    // 音乐开关（左上角）
-    soundBtn = { x: 14, y: 14, w: 92, h: 32 };
+    // 音乐开关（左上角，避开刘海/状态栏）
+    soundBtn = { x: 14, y: Math.max(14, SAFE_TOP + 4), w: 92, h: 32 };
     roundRect(soundBtn.x, soundBtn.y, soundBtn.w, soundBtn.h, 16);
     ctx.fillStyle = 'rgba(255,255,255,0.05)';
     ctx.fill();
@@ -1622,7 +1641,7 @@
     // 模式标签
     const tabH = 36;
     const tabW = Math.min((bw - 10) / 2, 150);
-    const tabY = Math.max(14, by - tabH - 12);
+    const tabY = Math.max(HUD_Y - 30, by - tabH - 12);
     const classicTab = { x: bx, y: tabY, w: tabW, h: tabH };
     const endlessTab = { x: bx + bw - tabW, y: tabY, w: tabW, h: tabH };
     boardTabs = { classic: classicTab, endless: endlessTab };
@@ -1643,7 +1662,7 @@
       try { ctx.drawImage(odc.canvas, bx, by, bw, bh); } catch (e) { /* 忽略 */ }
     }
 
-    text('点模式切换 · 点其它位置关闭', W / 2, Math.min(H - 40, by + bh + 34), 12, COL.dim, 'center');
+    text('点模式切换 · 点其它位置关闭', W / 2, Math.min(H - 40 - SAFE_BOTTOM, by + bh + 34), 12, COL.dim, 'center');
   }
 
   /* ---------------- 结算页 ---------------- */
@@ -1745,17 +1764,17 @@
 
     const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 340);
     ctx.globalAlpha = pulse;
-    roundRect(W / 2 - 92, H - 116, 184, 46, 23);
+    roundRect(W / 2 - 92, H - 116 - SAFE_BOTTOM, 184, 46, 23);
     ctx.fillStyle = 'rgba(53,224,200,0.14)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(53,224,200,0.5)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    text('再来一局', W / 2, H - 93, 16, COL.glow, 'center', '700');
+    text('再来一局', W / 2, H - 93 - SAFE_BOTTOM, 16, COL.glow, 'center', '700');
     ctx.globalAlpha = 1;
 
-    homeBtn = { x: W / 2 - 70, y: H - 62, w: 140, h: 34 };
-    text('返回首页', W / 2, H - 45, 13, COL.dim, 'center', '600');
+    homeBtn = { x: W / 2 - 70, y: H - 62 - SAFE_BOTTOM, w: 140, h: 34 };
+    text('返回首页', W / 2, H - 45 - SAFE_BOTTOM, 13, COL.dim, 'center', '600');
   }
 
   /* ---------------- 通关庆祝页 ---------------- */
@@ -1820,12 +1839,14 @@
         phase: state.phase,
         mode: state.mode,
         boardMode: boardMode,
+        safe: { top: SAFE_TOP, bottom: SAFE_BOTTOM, hudY: HUD_Y },
         buttons: {
           classic: startBtn,
           endless: endlessBtn,
           board: boardBtn,
           overBoard: overBoardBtn,
           overShare: overShareBtn,
+          sound: soundBtn,
           home: homeBtn,
           celebrateEndless: celebrateBtns.endless,
           celebrateHome: celebrateBtns.home,
