@@ -456,12 +456,14 @@
     bannerStart: 0,
     bannerUntil: 0,
     showBoard: false,     // 好友排行榜弹层
+    showAchievements: false,   // 成就弹层
     // 结算用
     overStats: null
   };
 
   let adBtns = { cont: null, share: null, quit: null };
-  let celebrateBtns = { endless: null, home: null };
+  let celebrateBtns = { endless: null, home: null, share: null };
+  let achBtn = null;         // 首页「成就」按钮
   let homeBtn = null;        // 结算页「返回首页」
   let endlessBtn = null;     // 开场页「无尽模式」按钮
   let startBtn = null;       // 开场页「经典模式」按钮
@@ -488,6 +490,92 @@
     const rawSeen = G.localStorage.getItem('corsi.mechSeen');
     mechSeen = rawSeen ? (JSON.parse(rawSeen) || {}) : {};
   } catch (e) { mechSeen = {}; }
+
+  /* ---------------- 成就 ---------------- */
+  const ACHIEVEMENTS = [
+    { id: 'first_clear', name: '初出茅庐', desc: '通过第 1 关' },
+    { id: 'combo_5', name: '手感来了', desc: '连续正确 5 次' },
+    { id: 'combo_20', name: '连击达人', desc: '连续正确 20 次' },
+    { id: 'level_10', name: '渐入佳境', desc: '经典模式通关第 10 关' },
+    { id: 'span_8', name: '记忆扩容', desc: '记住 8 个方块' },
+    { id: 'endless_15', name: '无尽探索者', desc: '无尽模式闯到第 15 关' },
+    { id: 'campaign_20', name: '记忆大师', desc: '首次通关全部 20 关' },
+    { id: 'runs_10', name: '常驻玩家', desc: '累计游玩 10 局' },
+  ];
+  const ACH_MAP = {};
+  ACHIEVEMENTS.forEach(function (a) { ACH_MAP[a.id] = a; });
+  let achQueue = [];      // 待弹出的成就 toast
+  let achToastId = '';
+  let achToastUntil = 0;
+
+  function achCount() {
+    const got = save.achievements || {};
+    let n = 0;
+    ACHIEVEMENTS.forEach(function (a) { if (got[a.id]) n++; });
+    return n;
+  }
+
+  /** 检查并解锁成就（返回本次新解锁的数量） */
+  function checkAchievements() {
+    if (!save.achievements || typeof save.achievements !== 'object') save.achievements = {};
+    const got = save.achievements;
+    const unlocked = [];
+    const unlock = function (id) {
+      if (got[id]) return;
+      got[id] = 1;
+      unlocked.push(id);
+    };
+    const cleared = state.cleared || 0;
+    if (save.bestLevel >= 1 || cleared >= 1) unlock('first_clear');
+    if (state.combo >= 5) unlock('combo_5');
+    if (state.combo >= 20) unlock('combo_20');
+    if (save.bestLevel >= 10 || (state.mode === 'campaign' && cleared >= 10)) unlock('level_10');
+    if (save.bestLevel >= 20 || (state.mode === 'campaign' && cleared >= 20)) unlock('campaign_20');
+    if (save.bestSpan >= 8 || (state.cfg && state.cfg.length >= 8)) unlock('span_8');
+    if (save.endlessLevel >= 15 || (state.mode === 'endless' && cleared >= 15)) unlock('endless_15');
+    if (save.runs >= 10) unlock('runs_10');
+
+    if (unlocked.length) {
+      try { C.writeSave(save); } catch (e) { /* 忽略 */ }
+      unlocked.forEach(function (id) { achQueue.push(id); });
+    }
+    return unlocked.length;
+  }
+
+  /** 成就 toast：屏幕上方滚动提示，一条 2.2 秒 */
+  function drawAchievementToast(t) {
+    if (achToastId && t >= achToastUntil) achToastId = '';
+    if (!achToastId) {
+      if (!achQueue.length) return;
+      achToastId = achQueue.shift();
+      achToastUntil = t + 2200;
+    }
+    const info = ACH_MAP[achToastId];
+    if (!info) { achToastId = ''; return; }
+    const left = achToastUntil - t;
+    let alpha = 1;
+    if (left < 300) alpha = left / 300;
+    const elapsed = 2200 - left;
+    if (elapsed < 300) alpha = elapsed / 300;
+    alpha = Math.max(0, Math.min(1, alpha));
+
+    const w = Math.min(W - 80, 232);
+    const h = 46;
+    const x = (W - w) / 2;
+    const y = HUD_Y + 46;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    roundRect(x, y, w, h, 16);
+    ctx.fillStyle = 'rgba(18,24,34,0.96)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,215,106,0.6)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    text('成就达成 · ' + info.name, W / 2, y + 16, 13, '#ffd76a', 'center', '700');
+    text(info.desc, W / 2, y + 33, 11, '#c7d2e2', 'center');
+    ctx.restore();
+  }
 
   let lastPhase = '';
   let phaseAt = 0;        // 当前 phase 的开始时间（进场动画用）
@@ -520,10 +608,13 @@
     state.bannerUntil = 0;
     state.showBoard = false;
     state.overStats = null;
+    state.showAchievements = false;
   }
 
   function startRun() {
     clearTimers();
+    shareCardPath = '';
+    shareCardSeq++;
     ensureBgm();          // 首次触摸时启动背景音乐（浏览器要求用户手势才能播）
     state.mode = 'campaign';
     resetRun();
@@ -535,6 +626,8 @@
   /** 经典模式（无尽）：无移动 / 干扰闪 / 倒背，跨度每关 +1，直到失败 */
   function startEndless() {
     clearTimers();
+    shareCardPath = '';
+    shareCardSeq++;
     ensureBgm();
     state.mode = 'endless';
     resetRun();
@@ -548,6 +641,7 @@
     clearTimers();
     state.phase = 'ready';
     state.showBoard = false;
+    state.showAchievements = false;
     state.hint = '';
     state.cfg = null;
     state.seq = [];
@@ -659,6 +753,7 @@
     if (cfg.length > state.runBestSpan) state.runBestSpan = cfg.length;
     state.cleared = state.level;
     state.level++;
+    checkAchievements();
     state.phase = 'feedback';
     state.hint = '过关  +' + gain + (state.combo > 1 ? '   连击 x' + state.combo : '');
     state.hintWarn = false;
@@ -741,7 +836,8 @@
       shareReviveArmedAt = Date.now();
       try {
         wx.shareAppMessage({
-          title: '来挑战《记忆跨度-方块记忆》！我已经到第 ' + Math.max(1, save.bestLevel) + ' 关'
+          title: '来挑战《记忆跨度-方块记忆》！我已经到第 ' + Math.max(1, save.bestLevel) + ' 关',
+          query: 'from=share'
         });
       } catch (e) {
         shareRevivePending = false;
@@ -876,13 +972,44 @@
     return card;
   }
 
-  /** 结算页「分享成绩」：生成卡片图并分享 */
+  /** 提前生成菜单转发用的卡片图（微信右上角转发时同步使用） */
+  let shareCardPath = '';
+  let shareCardPreparing = false;
+  let shareCardSeq = 0;
+
+  function prepareShareCard() {
+    shareCardPath = '';
+    if (!hasWx || typeof wx.createCanvas !== 'function' || typeof wx.canvasToTempFilePath !== 'function') return;
+    if (shareCardPreparing) return;
+    const card = makeShareCard();
+    if (!card) return;
+    const mySeq = ++shareCardSeq;
+    shareCardPreparing = true;
+    try {
+      wx.canvasToTempFilePath({
+        canvas: card,
+        success: function (res) {
+          shareCardPreparing = false;
+          if (mySeq !== shareCardSeq) return;
+          shareCardPath = res.tempFilePath || '';
+        },
+        fail: function () {
+          shareCardPreparing = false;
+          if (mySeq !== shareCardSeq) return;
+          shareCardPath = '';
+        }
+      });
+    } catch (e) { shareCardPreparing = false; }
+  }
+
+  /** 结算页 / 庆祝页「分享成绩」：生成卡片图并分享（带 from/mode 参数，好友点开直接开局） */
   function shareScoreCard() {
     const s = state.overStats;
     if (!s) return;
     const card = makeShareCard();
     if (!card) return;
 
+    const mode = s.endless ? 'endless' : 'campaign';
     const title = (s.endless ? '无尽模式' : '经典模式') +
       ' · 我在《记忆跨度-方块记忆》闯到第 ' + s.cleared + ' 关，来挑战我！';
 
@@ -892,11 +1019,15 @@
           canvas: card,
           success: function (res) {
             try {
-              wx.shareAppMessage({ title: title, imageUrl: res.tempFilePath });
+              wx.shareAppMessage({
+                title: title,
+                imageUrl: res.tempFilePath,
+                query: 'from=share&mode=' + mode
+              });
             } catch (e) { /* 忽略 */ }
           },
           fail: function () {
-            try { wx.shareAppMessage({ title: title }); } catch (e) { /* 忽略 */ }
+            try { wx.shareAppMessage({ title: title, query: 'from=share&mode=' + mode }); } catch (e) { /* 忽略 */ }
           }
         });
       } catch (e) { /* 忽略 */ }
@@ -1021,6 +1152,8 @@
     const nowLevel = C.levelFromXp(save.xp);
     const levelUp = nowLevel.level > prevLevelInfo.level;
 
+    checkAchievements();
+
     state.overStats = {
       cleared: cleared,
       score: state.score,
@@ -1113,6 +1246,9 @@
     const px = clientX - rect.left;
     const py = clientY - rect.top;
 
+    // 成就弹层：任意点击关闭
+    if (state.showAchievements) { state.showAchievements = false; return; }
+
     // 排行榜弹层打开时：点模式标签切换；按住上下滑滚动；点其它位置松手时关闭
     if (state.showBoard) {
       if (hitRect(boardTabs.classic, px, py)) { switchBoardMode('classic'); return; }
@@ -1124,6 +1260,7 @@
     if (state.phase === 'ready') {
       if (hitRect(bgmBtn, px, py)) { setBgmOn(!bgmOn); return; }
       if (hitRect(sfxBtn, px, py)) { setSfxOn(!sfxOn); return; }
+      if (hitRect(achBtn, px, py)) { state.showAchievements = true; return; }
       if (hitRect(boardBtn, px, py)) { openBoard('classic'); return; }
       if (hitRect(startBtn, px, py)) { startRun(); return; }
       if (hitRect(endlessBtn, px, py)) { startEndless(); return; }
@@ -1140,6 +1277,7 @@
     if (state.phase === 'celebrate') {
       if (hitRect(celebrateBtns.endless, px, py)) startEndless();
       else if (hitRect(celebrateBtns.home, px, py)) goReady();
+      else if (hitRect(celebrateBtns.share, px, py)) shareScoreCard();
       return;
     }
     if (state.phase === 'adOffer') {
@@ -1276,6 +1414,7 @@
     if (state.phase !== lastPhase) {
       lastPhase = state.phase;
       phaseAt = t;
+      if (state.phase === 'over' || state.phase === 'celebrate') prepareShareCard();
     }
 
     // 背景
@@ -1303,6 +1442,7 @@
 
     if (state.phase === 'ready') {
       drawReady();
+      if (state.showAchievements) drawAchievementsOverlay();
       if (state.showBoard) drawBoardOverlay();
       fadeOverlay(t, phaseAt, 260);
     } else if (state.phase === 'over') {
@@ -1327,6 +1467,8 @@
       fadeOverlay(t, runEnterAt, 380);                    // 开始一局的淡入
       if (state.phase === 'showing') fadeOverlay(t, phaseAt, 220);   // 过关后进入下一关
     }
+
+    drawAchievementToast(t);
 
     requestAnimationFrame(frame);
   }
@@ -1717,19 +1859,76 @@
     text('无尽模式', ex + bw / 2, by + bh / 2, 18, '#ffc9a8', 'center', '700');
     endlessBtn = { x: ex, y: by, w: bw, h: bh };
 
-    // 好友排行榜入口（仅微信小游戏有开放数据域）
-    if (odc) {
-      boardBtn = { x: W / 2 - 84, y: by + bh + 20, w: 168, h: 42 };
-      roundRect(boardBtn.x, boardBtn.y, boardBtn.w, boardBtn.h, 21);
+    // 第二排：成就（所有平台）+ 好友排行（仅微信小游戏有开放数据域）
+    const rowY = by + bh + 20;
+    const rowH2 = 40;
+    const totalW = Math.min(W - 80, 280);
+    const rx = (W - totalW) / 2;
+    const drawMini = function (r, label, color) {
+      roundRect(r.x, r.y, r.w, r.h, r.h / 2);
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text('好友排行', W / 2, boardBtn.y + 21, 14, COL.dim, 'center', '600');
+      text(label, r.x + r.w / 2, r.y + r.h / 2, 13, color || COL.dim, 'center', '600');
+    };
+    const achLabel = '成就 ' + achCount() + '/' + ACHIEVEMENTS.length;
+    if (odc) {
+      const half = (totalW - 10) / 2;
+      achBtn = { x: rx, y: rowY, w: half, h: rowH2 };
+      drawMini(achBtn, achLabel, '#ffd76a');
+      boardBtn = { x: rx + half + 10, y: rowY, w: half, h: rowH2 };
+      drawMini(boardBtn, '好友排行', COL.dim);
     } else {
       boardBtn = null;
+      const aw = Math.min(W - 120, 200);
+      achBtn = { x: (W - aw) / 2, y: rowY, w: aw, h: rowH2 };
+      drawMini(achBtn, achLabel, '#ffd76a');
     }
+  }
+
+  /** 成就弹层：列出 8 个成就，已达成高亮 */
+  function drawAchievementsOverlay() {
+    ctx.fillStyle = 'rgba(4,7,11,0.88)';
+    ctx.fillRect(0, 0, W, H);
+
+    const pw = Math.min(W - 40, 340);
+    const px = (W - pw) / 2;
+    const rowH = 46;
+    const headH = 76;
+    const ph = headH + ACHIEVEMENTS.length * rowH + 14;
+    let py = (H - ph) / 2;
+    if (py < HUD_Y - 26) py = HUD_Y - 26;
+
+    roundRect(px, py, pw, ph, 16);
+    ctx.fillStyle = '#0b121c';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,201,168,0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    text('成就', W / 2, py + 28, 19, '#ffc9a8', 'center', '700');
+    text('已达成 ' + achCount() + ' / ' + ACHIEVEMENTS.length, W / 2, py + 52, 11, COL.dim, 'center');
+
+    ACHIEVEMENTS.forEach(function (a, i) {
+      const y = py + headH + i * rowH;
+      const got = !!(save.achievements && save.achievements[a.id]);
+      ctx.fillStyle = got ? 'rgba(255,215,106,0.10)' : 'rgba(255,255,255,0.03)';
+      roundRect(px + 14, y, pw - 28, rowH - 8, 10);
+      ctx.fill();
+
+      ctx.fillStyle = got ? '#ffd76a' : 'rgba(135,148,168,0.55)';
+      ctx.font = '700 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(got ? '✓' : '·', px + 34, y + (rowH - 8) / 2);
+
+      text(a.name, px + 54, y + 14, 13, got ? '#ffe3a1' : COL.dim, 'left', '600');
+      text(a.desc, px + 54, y + 30, 11, got ? '#b9c3d3' : 'rgba(135,148,168,0.6)', 'left');
+    });
+
+    text('轻触任意位置关闭', W / 2, Math.min(H - 40 - SAFE_BOTTOM, py + ph + 24), 12, COL.dim, 'center');
   }
 
   /** 好友排行榜弹层：经典 / 无尽两个模式各自一份排行，顶部可切换 */
@@ -1933,11 +2132,23 @@
     ctx.stroke();
     text('返回首页', W / 2, hy + 20, 14, COL.dim, 'center', '600');
     celebrateBtns.home = { x: hx, y: hy, w: hw, h: 40 };
+
+    // 分享成绩（庆祝页也加）
+    const sy = hy + 40 + 14;
+    roundRect(hx, sy, hw, 40, 20);
+    ctx.fillStyle = 'rgba(53,224,200,0.10)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(53,224,200,0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    text('分享成绩', W / 2, sy + 20, 14, COL.glow, 'center', '600');
+    celebrateBtns.share = { x: hx, y: sy, w: hw, h: 40 };
   }
 
   /* ---------------- 调试钩子（自动化试玩用，不影响游戏） ---------------- */
   G.__corsi = {
     state: state,
+    save: save,
     /** 测试用：生成当前结算成绩的分享卡片画布 */
     shareCard: makeShareCard,
     /** 测试用：直接跳到某一关 */
@@ -1963,9 +2174,11 @@
           sound: soundBtn,
           bgm: bgmBtn,
           sfx: sfxBtn,
+          achievements: achBtn,
           home: homeBtn,
           celebrateEndless: celebrateBtns.endless,
           celebrateHome: celebrateBtns.home,
+          celebrateShare: celebrateBtns.share,
           boardClassicTab: boardTabs.classic,
           boardEndlessTab: boardTabs.endless
         },
@@ -1999,6 +2212,17 @@
     }
   };
 
+  /* ---------------- 分享深链：从分享卡片进入直接开局 ---------------- */
+  let shareLaunchConsumed = false;
+
+  function applyLaunchQuery(q) {
+    if (shareLaunchConsumed || !q || q.from !== 'share') return;
+    if (state.phase !== 'ready') return;
+    shareLaunchConsumed = true;
+    if (q.mode === 'endless') startEndless();
+    else startRun();
+  }
+
   /* ---------------- 启动 ---------------- */
   // 微信右上角「转发」菜单 + 分享内容
   try {
@@ -2007,9 +2231,12 @@
     }
     if (hasWx && typeof wx.onShareAppMessage === 'function') {
       wx.onShareAppMessage(function () {
-        return {
-          title: '来挑战《记忆跨度-方块记忆》！我已经到第 ' + Math.max(1, save.bestLevel) + ' 关'
+        const out = {
+          title: '来挑战《记忆跨度-方块记忆》！我已经到第 ' + Math.max(1, save.bestLevel) + ' 关',
+          query: 'from=share'
         };
+        if (shareCardPath) out.imageUrl = shareCardPath;
+        return out;
       });
     }
   } catch (e) { /* 忽略 */ }
@@ -2017,7 +2244,9 @@
   // 分享没有回调：用「回到前台」判断用户已从分享面板返回
   try {
     if (hasWx && typeof wx.onShow === 'function') {
-      wx.onShow(function () {
+      wx.onShow(function (res) {
+        // 从分享卡片回到前台（热启动）：还没自动开过局的话直接开局
+        if (res && res.query) applyLaunchQuery(res.query);
         if (!shareRevivePending) return;
         shareRevivePending = false;
         // 刚点就触发的 onShow 不算（防止误发奖励）
@@ -2036,5 +2265,20 @@
     wx.onWindowResize(function () { resize(); });
   }
   resize();
+  checkAchievements();    // 老存档的持久化成就在进入时补发
+
+  // 从分享卡片进入：直接开局（微信 getLaunchOptionsSync / 浏览器 ?from=share）
+  try {
+    if (hasWx && typeof wx.getLaunchOptionsSync === 'function') {
+      const lo = wx.getLaunchOptionsSync();
+      if (lo && lo.query) applyLaunchQuery(lo.query);
+    } else if (typeof location !== 'undefined' && location && location.search && typeof URLSearchParams !== 'undefined') {
+      const params = new URLSearchParams(location.search);
+      if (params.get('from') === 'share') {
+        applyLaunchQuery({ from: 'share', mode: params.get('mode') || '' });
+      }
+    }
+  } catch (e) { /* 忽略 */ }
+
   requestAnimationFrame(frame);
 })();
