@@ -3,7 +3,7 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: #05070a;
+  background: #FFF3E4;
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
   user-select: none;
@@ -20,5 +20,5 @@ body {
 canvas {
   display: block;
   border-radius: 20px;
-  box-shadow: 0 12px 64px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 12px 48px rgba(150, 100, 50, 0.25);
 }
