@@ -493,7 +493,7 @@
   /* ---------------- 新机制首次提示（每个机制只提示一次） ---------------- */
   const MECH_GUIDE = {
     1: { title: '方块开始移动', sub: '方块会边闪边移动，记住它们最后的位置' },
-    2: { title: '干扰闪出现', sub: '红色闪光是干扰，不是出题顺序，别被它骗了' },
+    2: { title: '干扰闪出现', sub: '紫色闪光是干扰，不是出题顺序，别被它骗了' },
     3: { title: '倒背', sub: '要按闪亮顺序的反方向点回去' },
     4: { title: '记忆方块数量增加', sub: '本关跨度升到 7 位，后面还有 8 位' }
   };
@@ -1609,18 +1609,18 @@
         ctx.restore();
       }
 
-      // 干扰闪：暖红色（与点的正确颜色区分）
+      // 干扰闪：紫色（和正确顺序的橙色明显区分）
       if (tl.distract > 0.02) {
         ctx.save();
-        ctx.shadowColor = 'rgba(255,124,92,0.6)';
+        ctx.shadowColor = 'rgba(139,92,246,0.65)';
         ctx.shadowBlur = 22 * tl.distract;
         roundRect(x, y, s2, s2, r);
-        ctx.fillStyle = 'rgba(255,124,92,' + (0.28 * tl.distract).toFixed(3) + ')';
+        ctx.fillStyle = 'rgba(139,92,246,' + (0.34 * tl.distract).toFixed(3) + ')';
         ctx.fill();
         ctx.restore();
 
         roundRect(x, y, s2, s2, r);
-        ctx.strokeStyle = 'rgba(214,90,50,' + (0.6 * tl.distract).toFixed(3) + ')';
+        ctx.strokeStyle = 'rgba(139,92,246,' + (0.75 * tl.distract).toFixed(3) + ')';
         ctx.lineWidth = 1.8;
         ctx.stroke();
       }
