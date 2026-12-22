@@ -378,15 +378,15 @@
   //   平时是低饱和的马卡龙色（不抢眼），点亮时切到高饱和的 lit 色 + 白边 + 光晕，
   //   这样亮起的那一颗一眼就能分辨出来。
   const CANDY = [
-    { c1: '#E4FAF4', c2: '#C2EFE5', c3: '#A4E2D3', edge: '#7CC8B7',
+    { c1: '#A3C9C0', c2: '#84B3A9', c3: '#6A9289', edge: '#4D736B',
       lit1: '#9FF5E5', lit2: '#3FDCC5', lit3: '#16B79F', glow: '#16B79F', glowSoft: 'rgba(40,215,190,0.85)' },
-    { c1: '#FFF2E3', c2: '#FFE1C2', c3: '#FFCFA2', edge: '#DFAA77',
+    { c1: '#D7B394', c2: '#BF9878', c3: '#A57E60', edge: '#866249',
       lit1: '#FFD9B8', lit2: '#FFAC6E', lit3: '#F58B48', glow: '#F58B48', glowSoft: 'rgba(255,150,80,0.85)' },
-    { c1: '#FFEDF1', c2: '#FFD6DF', c3: '#FBBFCD', edge: '#D89AA9',
+    { c1: '#D2A7B2', c2: '#B88A97', c3: '#9E7180', edge: '#805A66',
       lit1: '#FFC6D3', lit2: '#FF8AA5', lit3: '#F06A89', glow: '#F06A89', glowSoft: 'rgba(255,130,160,0.85)' },
-    { c1: '#F2EDFF', c2: '#DED3FB', c3: '#C9B8F3', edge: '#9D8AC9',
+    { c1: '#B4ABC9', c2: '#968CB3', c3: '#7C729B', edge: '#625A7E',
       lit1: '#E0D4FF', lit2: '#B79CFF', lit3: '#8D6BE8', glow: '#8D6BE8', glowSoft: 'rgba(150,115,255,0.85)' },
-    { c1: '#FFF8DC', c2: '#FFECB8', c3: '#F8DC8E', edge: '#D2B25A',
+    { c1: '#D5C59D', c2: '#BDAC82', c3: '#A39168', edge: '#85764F',
       lit1: '#FFF0C0', lit2: '#FFD66B', lit3: '#F0BC3E', glow: '#F0BC3E', glowSoft: 'rgba(255,200,80,0.85)' }
   ];
 
@@ -1586,20 +1586,21 @@
       ctx.fillStyle = g;
       ctx.fill();
 
-      // 左上角高光
+      // 左上角高光（普通状态下压暗一点，别抢眼）
+      const hl = 0.28 + 0.44 * Math.min(1, tl.glow);
       ctx.save();
       ctx.translate(x + s2 * 0.32, y + s2 * 0.22);
       ctx.rotate(-0.4);
       ctx.scale(1, 0.52);
       ctx.beginPath();
       ctx.arc(0, 0, s2 * 0.19, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fillStyle = 'rgba(255,255,255,' + hl.toFixed(3) + ')';
       ctx.fill();
       ctx.restore();
 
       // 糖衣细描边
       roundRect(x, y, s2, s2, r);
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
