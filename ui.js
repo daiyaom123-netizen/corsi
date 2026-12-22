@@ -592,6 +592,7 @@
   let lastPhase = '';
   let phaseAt = 0;        // 当前 phase 的开始时间（进场动画用）
   let runEnterAt = 0;     // 一局开始的淡入起点
+  let levelSplashUntil = 0;   // 「第 N 关」过场提示结束时间
 
   /* ---------------- 计时器管理 ---------------- */
   let timers = [];
@@ -622,6 +623,7 @@
     state.showBoard = false;
     state.overStats = null;
     state.showAchievements = false;
+    levelSplashUntil = 0;
   }
 
   function startRun() {
@@ -663,6 +665,7 @@
     state.bannerSub = '';
     state.bannerStart = 0;
     state.bannerUntil = 0;
+    levelSplashUntil = 0;
   }
 
   function nextRound() {
@@ -674,25 +677,35 @@
     // 横幅期间绝对不能开始闪 —— 否则字盖在方块上，玩家看不清是谁在闪。
     // 无尽模式没有「轮」的概念，不弹横幅。
     let lead = 620;
+    let hasBanner = false;
     state.bannerSub = '';
     if (state.mode === 'campaign' && state.cfg.round !== state.lastRound) {
       state.lastRound = state.cfg.round;
       const guide = MECH_GUIDE[state.cfg.round];
       const bannerStart = performance.now();
       state.bannerStart = bannerStart;
+      hasBanner = true;
       if (guide && !mechSeen[state.cfg.round]) {
         // 第一次遇到这个机制：除了标题，再多说一句解释它是什么
         mechSeen[state.cfg.round] = 1;
         try { G.localStorage.setItem('corsi.mechSeen', JSON.stringify(mechSeen)); } catch (e) { /* 忽略 */ }
-        state.bannerText = guide.title;
+        state.bannerText = '第 ' + state.level + ' 关 · ' + guide.title;
         state.bannerSub = guide.sub;
         state.bannerUntil = bannerStart + 2800;
         lead = 2800 + 300;
       } else {
-        state.bannerText = '第 ' + (state.cfg.round + 1) + ' 轮 · ' + C.roundTitle(state.cfg.round);
+        state.bannerText = '第 ' + state.level + ' 关 · ' + C.roundTitle(state.cfg.round);
         state.bannerUntil = bannerStart + 2400;
         lead = 2400 + 260;   // 等横幅彻底消失后再开始闪
       }
+    }
+
+    // 普通关卡（同一轮里）没有横幅：加一个「第 N 关」过场，再开始闪，
+    // 让玩家明确意识到已经进入新关卡。
+    levelSplashUntil = 0;
+    if (!hasBanner) {
+      levelSplashUntil = performance.now() + 1000;
+      if (lead < 1150) lead = 1150;
     }
 
     state.seq = C.generateSequence(C.BOARD.length, state.cfg.length);
@@ -1480,6 +1493,7 @@
     } else {
       drawHud();
       drawBoard(true);
+      drawLevelSplash();
       drawBanner(t);
       drawHint(t);
       drawParticles(t);
@@ -1613,6 +1627,35 @@
 
       ctx.restore();
     });
+  }
+
+  /** 同一轮里的关卡过场：大号「第 N 关 · 记住顺序 N 位」，然后才开始闪 */
+  function drawLevelSplash() {
+    const now = performance.now();
+    if (!levelSplashUntil || now >= levelSplashUntil) return;
+    const left = levelSplashUntil - now;
+    const elapsed = 1000 - left;
+    let a = 1;
+    if (elapsed < 180) a = elapsed / 180;
+    if (left < 220) a = Math.min(a, left / 220);
+    a = Math.max(0, Math.min(1, a));
+
+    const w = Math.min(W - 90, 250);
+    const h = 112;
+    const cx = W / 2;
+    const cy = board.y + board.size * 0.5;
+
+    ctx.save();
+    ctx.globalAlpha = a;
+    roundRect(cx - w / 2, cy - h / 2, w, h, 20);
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = '#A9CCF0';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    text('第 ' + state.level + ' 关', cx, cy - 18, 34, COL.text, 'center', '700');
+    text('记住顺序 · ' + (state.cfg ? state.cfg.length : '') + ' 位', cx, cy + 26, 13, COL.dim, 'center', '600');
+    ctx.restore();
   }
 
   function drawHint(t) {
