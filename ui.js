@@ -1612,15 +1612,15 @@
       // 干扰闪：紫色（和正确顺序的橙色明显区分）
       if (tl.distract > 0.02) {
         ctx.save();
-        ctx.shadowColor = 'rgba(139,92,246,0.65)';
+        ctx.shadowColor = 'rgba(167,139,250,0.55)';
         ctx.shadowBlur = 22 * tl.distract;
         roundRect(x, y, s2, s2, r);
-        ctx.fillStyle = 'rgba(139,92,246,' + (0.34 * tl.distract).toFixed(3) + ')';
+        ctx.fillStyle = 'rgba(167,139,250,' + (0.30 * tl.distract).toFixed(3) + ')';
         ctx.fill();
         ctx.restore();
 
         roundRect(x, y, s2, s2, r);
-        ctx.strokeStyle = 'rgba(139,92,246,' + (0.75 * tl.distract).toFixed(3) + ')';
+        ctx.strokeStyle = 'rgba(167,139,250,' + (0.68 * tl.distract).toFixed(3) + ')';
         ctx.lineWidth = 1.8;
         ctx.stroke();
       }
