@@ -374,11 +374,10 @@
   // 每个方块轻微的倾斜角度（弧度）和大小差异，看起来像手工散落摆放
   const TILE_ROT = [-0.12, 0.07, -0.05, 0.09, -0.10, 0.05, -0.09, 0.14, -0.03];
   const TILE_SIZE_K = [1.0, 1.06, 0.95, 1.03, 0.97, 1.05, 0.94, 1.02, 0.99];
-  // 果冻软糖配色（灰色版）：
-  //   普通状态全部是暖灰，点亮时切成主题橙色 + 白色描边 + 光晕 / 放大，一眼能看出是哪一颗在亮。
+  // 晴空蓝主题的方块：浅蓝扁平（对应概念稿），点亮时变亮蓝 + 光晕
   const CANDY = [
-    { c1: '#C0C0C0', c2: '#A4A4A4', c3: '#868686', edge: '#646464',
-      lit1: '#9FD0FF', lit2: '#2E96F5', lit3: '#1B6FC4', glow: '#2E96F5', glowSoft: 'rgba(46,150,245,0.85)' }
+    { c1: '#C9E4FB', c2: '#C3E0FA', c3: '#B7D9F8', edge: '#93C3EC',
+      lit1: '#7CC4FF', lit2: '#4FB3FF', lit3: '#3C9FF2', glow: '#4FB3FF', glowSoft: 'rgba(79,179,255,0.75)' }
   ];
 
   function computeLayout() {
@@ -1521,7 +1520,7 @@
       if (cfg.distract) tags.push('干扰闪');
       if (cfg.variant === 'reverse') tags.push('倒背');
       if (tags.length) {
-        text(tags.join(' · '), W / 2, y + 30, 11, 'rgba(214,90,50,0.9)', 'center', '600');
+        text(tags.join(' · '), W / 2, y + 30, 11, '#2C7BCC', 'center', '600');
       }
     }
   }
@@ -1538,9 +1537,9 @@
       const s2 = tileSize * scale * (tl.sizeK || 1);
       const x = tl.x - s2 / 2;
       const y = tl.y - s2 / 2;
-      const r = Math.max(6, s2 * 0.28);
+      const r = Math.max(6, s2 * 0.24);
       const pal = tl.candy || CANDY[0];
-      const edgeH = Math.max(3, s2 * 0.075);
+      const gl = Math.min(1, tl.glow);
 
       // 绕自身中心轻微旋转（带一点呼吸式摆动）
       ctx.save();
@@ -1548,14 +1547,13 @@
       ctx.rotate((tl.rot || 0) + Math.sin(now / 1100 + (tl.phaseX || 0)) * 0.015);
       ctx.translate(-tl.x, -tl.y);
 
-      // 点亮：先在后面铺一层彩色光晕，亮起来更明显
-      if (tl.glow > 0.02) {
-        const gl0 = Math.min(1, tl.glow);
+      // 点亮：先在后面铺一层蓝色光晕
+      if (gl > 0.02) {
         const halo = ctx.createRadialGradient(tl.x, tl.y, s2 * 0.35, tl.x, tl.y, s2 * 1.35);
         halo.addColorStop(0, pal.glowSoft);
         halo.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.save();
-        ctx.globalAlpha = 0.9 * gl0;
+        ctx.globalAlpha = 0.85 * gl;
         ctx.fillStyle = halo;
         ctx.beginPath();
         ctx.arc(tl.x, tl.y, s2 * 1.35, 0, Math.PI * 2);
@@ -1563,12 +1561,7 @@
         ctx.restore();
       }
 
-      // 糖体底部厚边（果冻的"厚度"）
-      roundRect(x, y + edgeH, s2, s2, r);
-      ctx.fillStyle = pal.edge;
-      ctx.fill();
-
-      // 糖体渐变：上亮下实
+      // 方块本体：浅蓝渐变 + 细边框（概念稿的扁平样式）
       const g = ctx.createLinearGradient(0, y, 0, y + s2);
       g.addColorStop(0, pal.c1);
       g.addColorStop(0.55, pal.c2);
@@ -1576,28 +1569,12 @@
       roundRect(x, y, s2, s2, r);
       ctx.fillStyle = g;
       ctx.fill();
-
-      // 左上角高光（普通状态下压暗一点，别抢眼）
-      const hl = 0.28 + 0.44 * Math.min(1, tl.glow);
-      ctx.save();
-      ctx.translate(x + s2 * 0.32, y + s2 * 0.22);
-      ctx.rotate(-0.4);
-      ctx.scale(1, 0.52);
-      ctx.beginPath();
-      ctx.arc(0, 0, s2 * 0.19, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,' + hl.toFixed(3) + ')';
-      ctx.fill();
-      ctx.restore();
-
-      // 糖衣细描边
-      roundRect(x, y, s2, s2, r);
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // 点亮：切到高饱和糖色 + 白色描边 + 大光晕
-      if (tl.glow > 0.02) {
-        const gl = Math.min(1, tl.glow);
+      // 点亮：切亮蓝 + 光晕
+      if (gl > 0.02) {
         const lg = ctx.createLinearGradient(0, y, 0, y + s2);
         lg.addColorStop(0, pal.lit1);
         lg.addColorStop(0.55, pal.lit2);
@@ -1609,24 +1586,12 @@
         ctx.fill();
         ctx.restore();
 
-        // 左上高光也再亮一点
-        ctx.save();
-        ctx.globalAlpha = 0.5 * gl;
-        ctx.translate(x + s2 * 0.32, y + s2 * 0.22);
-        ctx.rotate(-0.4);
-        ctx.scale(1, 0.52);
-        ctx.beginPath();
-        ctx.arc(0, 0, s2 * 0.19, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-        ctx.restore();
-
         ctx.save();
         ctx.shadowColor = pal.glowSoft;
-        ctx.shadowBlur = 38 * gl;
+        ctx.shadowBlur = 30 * gl;
         roundRect(x, y, s2, s2, r);
-        ctx.strokeStyle = 'rgba(255,255,255,' + (0.95 * gl).toFixed(3) + ')';
-        ctx.lineWidth = 3.4;
+        ctx.strokeStyle = pal.glow;
+        ctx.lineWidth = 2;
         ctx.stroke();
         ctx.restore();
       }
@@ -1907,28 +1872,24 @@
     const bx = (W - (bw * 2 + gap)) / 2;
     const by = cy + cardH + 64;
 
-    // 经典模式（主按钮）
+    // 经典模式（主按钮：实心蓝）
     ctx.save();
-    ctx.shadowColor = 'rgba(46,150,245,0.45)';
+    ctx.shadowColor = 'rgba(46,150,245,0.35)';
     ctx.shadowBlur = 18;
     roundRect(bx, by, bw, bh, 30);
-    ctx.fillStyle = 'rgba(46,150,245,0.2)';
+    ctx.fillStyle = '#2E96F5';
     ctx.fill();
     ctx.restore();
-    roundRect(bx, by, bw, bh, 30);
-    ctx.strokeStyle = 'rgba(46,150,245,0.7)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    text('经典模式', bx + bw / 2, by + bh / 2, 18, COL.glow, 'center', '700');
+    text('经典模式', bx + bw / 2, by + bh / 2, 18, '#FFFFFF', 'center', '700');
     startBtn = { x: bx, y: by, w: bw, h: bh };
 
-    // 无尽模式
+    // 无尽模式（描边）
     const ex = bx + bw + gap;
     roundRect(ex, by, bw, bh, 30);
-    ctx.fillStyle = 'rgba(46,150,245,0.12)';
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(46,150,245,0.55)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#A9CCF0';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
     text('无尽模式', ex + bw / 2, by + bh / 2, 18, '#2C7BCC', 'center', '700');
     endlessBtn = { x: ex, y: by, w: bw, h: bh };
