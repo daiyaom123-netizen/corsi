@@ -377,7 +377,7 @@
   // 晴空蓝主题的方块：浅蓝扁平（对应概念稿），点亮时变亮蓝 + 光晕
   const CANDY = [
     { c1: '#C9E4FB', c2: '#C3E0FA', c3: '#B7D9F8', edge: '#93C3EC',
-      lit1: '#7CC4FF', lit2: '#4FB3FF', lit3: '#3C9FF2', glow: '#4FB3FF', glowSoft: 'rgba(79,179,255,0.75)' }
+      lit1: '#FFC58F', lit2: '#FF8A3D', lit3: '#E06E1F', glow: '#FF8A3D', glowSoft: 'rgba(255,138,61,0.85)' }
   ];
 
   function computeLayout() {
@@ -751,7 +751,7 @@
     }
     playNote(blockIdx, 0.22, 0.15);
     spawnBurst(tiles[blockIdx].x, tiles[blockIdx].y,
-      state.combo >= 2 ? '#E39A10' : COL.glow, 7 + Math.min(10, state.combo * 2), tileSize * 0.55);
+      state.combo >= 2 ? '#E39A10' : '#FF8A3D', 7 + Math.min(10, state.combo * 2), tileSize * 0.55);
     state.inputIdx++;
     if (state.inputIdx >= len) onSuccess();
   }
@@ -1484,7 +1484,6 @@
       drawHint(t);
       drawParticles(t);
       fadeOverlay(t, runEnterAt, 380);                    // 开始一局的淡入
-      if (state.phase === 'showing') fadeOverlay(t, phaseAt, 220);   // 过关后进入下一关
     }
 
     drawAchievementToast(t);
