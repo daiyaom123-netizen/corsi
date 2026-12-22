@@ -374,20 +374,11 @@
   // 每个方块轻微的倾斜角度（弧度）和大小差异，看起来像手工散落摆放
   const TILE_ROT = [-0.12, 0.07, -0.05, 0.09, -0.10, 0.05, -0.09, 0.14, -0.03];
   const TILE_SIZE_K = [1.0, 1.06, 0.95, 1.03, 0.97, 1.05, 0.94, 1.02, 0.99];
-  // 果冻软糖配色：
-  //   平时是低饱和的马卡龙色（不抢眼），点亮时切到高饱和的 lit 色 + 白边 + 光晕，
-  //   这样亮起的那一颗一眼就能分辨出来。
+  // 果冻软糖配色（灰色版）：
+  //   普通状态全部是暖灰，点亮时切成主题橙色 + 白色描边 + 光晕 / 放大，一眼能看出是哪一颗在亮。
   const CANDY = [
-    { c1: '#A3C9C0', c2: '#84B3A9', c3: '#6A9289', edge: '#4D736B',
-      lit1: '#9FF5E5', lit2: '#3FDCC5', lit3: '#16B79F', glow: '#16B79F', glowSoft: 'rgba(40,215,190,0.85)' },
-    { c1: '#D7B394', c2: '#BF9878', c3: '#A57E60', edge: '#866249',
-      lit1: '#FFD9B8', lit2: '#FFAC6E', lit3: '#F58B48', glow: '#F58B48', glowSoft: 'rgba(255,150,80,0.85)' },
-    { c1: '#D2A7B2', c2: '#B88A97', c3: '#9E7180', edge: '#805A66',
-      lit1: '#FFC6D3', lit2: '#FF8AA5', lit3: '#F06A89', glow: '#F06A89', glowSoft: 'rgba(255,130,160,0.85)' },
-    { c1: '#B4ABC9', c2: '#968CB3', c3: '#7C729B', edge: '#625A7E',
-      lit1: '#E0D4FF', lit2: '#B79CFF', lit3: '#8D6BE8', glow: '#8D6BE8', glowSoft: 'rgba(150,115,255,0.85)' },
-    { c1: '#D5C59D', c2: '#BDAC82', c3: '#A39168', edge: '#85764F',
-      lit1: '#FFF0C0', lit2: '#FFD66B', lit3: '#F0BC3E', glow: '#F0BC3E', glowSoft: 'rgba(255,200,80,0.85)' }
+    { c1: '#C2BDB6', c2: '#A8A19A', c3: '#8C857D', edge: '#6B655D',
+      lit1: '#FFB07A', lit2: '#FF8A3D', lit3: '#E06E1F', glow: '#FF8A3D', glowSoft: 'rgba(255,138,61,0.85)' }
   ];
 
   function computeLayout() {
