@@ -174,7 +174,7 @@
         x: x + Math.cos(a) * r0, y: y + Math.sin(a) * r0,
         vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.5,
         t0: now, life: 380 + Math.random() * 220,
-        size: 2.4 + Math.random() * 2.6, color: color || '#35e0c8',
+        size: 2.4 + Math.random() * 2.6, color: color || '#FF8A3D',
         kind: 'spark'
       });
     }
@@ -188,7 +188,7 @@
         vx: (Math.random() - 0.5) * 1.4, vy: 1.2 + Math.random() * 1.8,
         t0: now, life: 1600 + Math.random() * 900,
         size: 4 + Math.random() * 5,
-        color: colors[Math.floor(Math.random() * colors.length)] || '#ffd76a',
+        color: colors[Math.floor(Math.random() * colors.length)] || '#D98A0B',
         kind: 'confetti', rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.2
       });
     }
@@ -323,17 +323,17 @@
 
   /* ---------------- 配色 ---------------- */
   const COL = {
-    bgTop: '#131a24',
-    bgBottom: '#080b10',
-    tileFill: '#1e2735',
-    tileFillHover: '#26313f',
-    tileStroke: '#324054',
-    glow: '#35e0c8',
-    glowSoft: 'rgba(53,224,200,0.35)',
-    text: '#e9eff8',
-    dim: '#8794a8',
-    warn: '#ff6b6b',
-    gold: '#e0b32a'
+    bgTop: '#FFF9EF',
+    bgBottom: '#FFE8CC',
+    tileFill: '#FFD9AC',
+    tileFillHover: '#FFD0A0',
+    tileStroke: '#EBAE73',
+    glow: '#FF8A3D',
+    glowSoft: 'rgba(255,138,61,0.45)',
+    text: '#4A2E18',
+    dim: '#8A6A48',
+    warn: '#E0564A',
+    gold: '#D98A0B'
   };
 
   /* ---------------- 画布尺寸 ---------------- */
@@ -374,6 +374,14 @@
   // 每个方块轻微的倾斜角度（弧度）和大小差异，看起来像手工散落摆放
   const TILE_ROT = [-0.12, 0.07, -0.05, 0.09, -0.10, 0.05, -0.09, 0.14, -0.03];
   const TILE_SIZE_K = [1.0, 1.06, 0.95, 1.03, 0.97, 1.05, 0.94, 1.02, 0.99];
+  // 果冻软糖配色：每颗糖一种颜色（青、橙、粉、紫、黄循环）
+  const CANDY = [
+    { c1: '#B9F7EC', c2: '#5CE4CE', c3: '#26C4AD', edge: '#0F9382', glow: '#3FDCC5', glowSoft: 'rgba(60,225,200,0.8)' },
+    { c1: '#FFE0BF', c2: '#FFB57C', c3: '#F58D4C', edge: '#C96A2E', glow: '#FFAC6E', glowSoft: 'rgba(255,160,90,0.8)' },
+    { c1: '#FFD6E0', c2: '#FF9AB3', c3: '#EF7C9A', edge: '#C2506F', glow: '#FF8AA5', glowSoft: 'rgba(255,140,170,0.8)' },
+    { c1: '#E8E0FF', c2: '#C0AAFF', c3: '#9B80F0', edge: '#6F52C4', glow: '#B79CFF', glowSoft: 'rgba(160,130,255,0.8)' },
+    { c1: '#FFF2C8', c2: '#FFDA82', c3: '#F2C058', edge: '#C9972E', glow: '#FFD66B', glowSoft: 'rgba(255,210,100,0.8)' }
+  ];
 
   function computeLayout() {
     const padX = 18;
@@ -400,6 +408,7 @@
         popAt: 0,
         rot: TILE_ROT[i] || 0,
         sizeK: TILE_SIZE_K[i] || 1,
+        candy: CANDY[i % CANDY.length],
         phaseX: i * 1.7 + (i % 3) * 0.9,   // 每个方块不同相位，漂移轨迹才不整齐
         phaseY: i * 2.3 + (i % 4) * 0.7
       };
@@ -573,13 +582,13 @@
     ctx.save();
     ctx.globalAlpha = alpha;
     roundRect(x, y, w, h, 16);
-    ctx.fillStyle = 'rgba(18,24,34,0.96)';
+    ctx.fillStyle = 'rgba(255,255,255,0.97)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,215,106,0.6)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    text('成就达成 · ' + info.name, W / 2, y + 16, 13, '#ffd76a', 'center', '700');
-    text(info.desc, W / 2, y + 33, 11, '#c7d2e2', 'center');
+    text('成就达成 · ' + info.name, W / 2, y + 16, 13, '#D98A0B', 'center', '700');
+    text(info.desc, W / 2, y + 33, 11, '#8A6A48', 'center');
     ctx.restore();
   }
 
@@ -745,7 +754,7 @@
     }
     playNote(blockIdx, 0.22, 0.15);
     spawnBurst(tiles[blockIdx].x, tiles[blockIdx].y,
-      state.combo >= 2 ? '#ffd76a' : COL.glow, 7 + Math.min(10, state.combo * 2), tileSize * 0.55);
+      state.combo >= 2 ? '#D98A0B' : COL.glow, 7 + Math.min(10, state.combo * 2), tileSize * 0.55);
     state.inputIdx++;
     if (state.inputIdx >= len) onSuccess();
   }
@@ -781,7 +790,7 @@
   function showCelebrate() {
     endRun();
     state.phase = 'celebrate';
-    spawnConfetti(70, ['#ffd76a', '#35e0c8', '#ff8f6b', '#5aa9ff', '#ff6b8a']);
+    spawnConfetti(70, ['#D98A0B', '#FF8A3D', '#ff8f6b', '#5aa9ff', '#ff6b8a']);
   }
 
   function onWrong() {
@@ -893,13 +902,13 @@
 
     // 背景
     const g = c.createLinearGradient(0, 0, 0, CH);
-    g.addColorStop(0, '#182130');
-    g.addColorStop(1, '#0b1018');
+    g.addColorStop(0, '#FFF9EF');
+    g.addColorStop(1, '#FFE8CC');
     c.fillStyle = g;
     c.fillRect(0, 0, CW, CH);
 
     // 边框
-    c.strokeStyle = 'rgba(255,201,168,0.25)';
+    c.strokeStyle = 'rgba(230,150,90,0.25)';
     c.lineWidth = 2;
     cardRR(c, 14, 14, CW - 28, CH - 28, 22);
     c.stroke();
@@ -912,15 +921,15 @@
       cardRR(c, x - sz / 2, y - sz / 2, sz, sz, 12);
       if (i === 2) {
         c.save();
-        c.fillStyle = '#35e0c8';
-        c.shadowColor = 'rgba(53,224,200,0.75)';
+        c.fillStyle = '#FF8A3D';
+        c.shadowColor = 'rgba(255,138,61,0.75)';
         c.shadowBlur = 28;
         c.fill();
         c.restore();
       } else {
-        c.fillStyle = '#1c2839';
+        c.fillStyle = '#FFD9AC';
         c.fill();
-        c.strokeStyle = 'rgba(255,255,255,0.10)';
+        c.strokeStyle = 'rgba(74,46,24,0.14)';
         c.lineWidth = 2;
         c.stroke();
       }
@@ -929,35 +938,35 @@
     // 标题
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    c.fillStyle = '#ffc9a8';
+    c.fillStyle = '#C2571E';
     c.font = '700 24px sans-serif';
     c.fillText('记忆跨度 · 方块记忆', 40, 56);
 
-    c.fillStyle = '#8794a8';
+    c.fillStyle = '#8A6A48';
     c.font = '500 16px sans-serif';
     c.fillText(s.endless ? '无尽模式 · 本局成绩' : '经典模式 · 本局成绩', 40, 90);
 
     // 主数字
     const numStr = String(s.cleared);
-    c.fillStyle = '#f2f7ff';
+    c.fillStyle = '#4A2E18';
     c.font = '700 84px sans-serif';
     c.fillText(numStr, 40, 176);
     const nw = c.measureText(numStr).width;
-    c.fillStyle = '#8794a8';
+    c.fillStyle = '#8A6A48';
     c.font = '600 24px sans-serif';
     c.fillText('关', 40 + nw + 12, 190);
 
     // 明细
-    c.fillStyle = '#e9eff8';
+    c.fillStyle = '#4A2E18';
     c.font = '600 18px sans-serif';
     c.fillText('本局最高跨度 ' + s.bestSpan + ' 位', 40, 246);
 
-    c.fillStyle = '#8794a8';
+    c.fillStyle = '#8A6A48';
     c.font = '500 15px sans-serif';
     c.fillText('得分 ' + s.score + '   ·   获得经验 +' + s.xp, 40, 278);
 
     // 底部标语
-    c.fillStyle = '#35e0c8';
+    c.fillStyle = '#FF8A3D';
     c.font = '700 18px sans-serif';
     c.fillText('来挑战我 →', 40, CH - 34);
   }
@@ -1403,7 +1412,7 @@
     const e = 1 - Math.pow(1 - p, 3);
     ctx.save();
     ctx.globalAlpha = 1 - e;
-    ctx.fillStyle = '#05080c';
+    ctx.fillStyle = '#FFF6E8';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
@@ -1514,16 +1523,13 @@
       if (cfg.distract) tags.push('干扰闪');
       if (cfg.variant === 'reverse') tags.push('倒背');
       if (tags.length) {
-        text(tags.join(' · '), W / 2, y + 30, 11, 'rgba(255,146,116,0.9)', 'center', '600');
+        text(tags.join(' · '), W / 2, y + 30, 11, 'rgba(214,90,50,0.9)', 'center', '600');
       }
     }
   }
 
   /* ---------------- 棋盘 ---------------- */
   function drawBoard(interactive) {
-    const half = tileSize / 2;
-    const r = Math.max(7, tileSize * 0.22);
-
     tiles.forEach(function (tl) {
       const now = performance.now();
       let scale = 1 + tl.glow * 0.10 + tl.press * 0.06;
@@ -1534,6 +1540,9 @@
       const s2 = tileSize * scale * (tl.sizeK || 1);
       const x = tl.x - s2 / 2;
       const y = tl.y - s2 / 2;
+      const r = Math.max(6, s2 * 0.28);
+      const pal = tl.candy || CANDY[0];
+      const edgeH = Math.max(3, s2 * 0.075);
 
       // 绕自身中心轻微旋转（带一点呼吸式摆动）
       ctx.save();
@@ -1541,58 +1550,69 @@
       ctx.rotate((tl.rot || 0) + Math.sin(now / 1100 + (tl.phaseX || 0)) * 0.015);
       ctx.translate(-tl.x, -tl.y);
 
-      // 发光
+      // 糖体底部厚边（果冻的"厚度"）
+      roundRect(x, y + edgeH, s2, s2, r);
+      ctx.fillStyle = pal.edge;
+      ctx.fill();
+
+      // 糖体渐变：上亮下实
+      const g = ctx.createLinearGradient(0, y, 0, y + s2);
+      g.addColorStop(0, pal.c1);
+      g.addColorStop(0.55, pal.c2);
+      g.addColorStop(1, pal.c3);
+      roundRect(x, y, s2, s2, r);
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      // 左上角高光
+      ctx.save();
+      ctx.translate(x + s2 * 0.32, y + s2 * 0.22);
+      ctx.rotate(-0.4);
+      ctx.scale(1, 0.52);
+      ctx.beginPath();
+      ctx.arc(0, 0, s2 * 0.19, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fill();
+      ctx.restore();
+
+      // 糖衣细描边
+      roundRect(x, y, s2, s2, r);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // 点亮：提亮 + 该方块自己的颜色光晕
       if (tl.glow > 0.02) {
-        ctx.save();
-        ctx.shadowColor = COL.glowSoft;
-        ctx.shadowBlur = 26 * tl.glow;
-        ctx.fillStyle = COL.glow;
         roundRect(x, y, s2, s2, r);
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.24 * tl.glow).toFixed(3) + ')';
+        ctx.fill();
+
+        ctx.save();
+        ctx.shadowColor = pal.glowSoft;
+        ctx.shadowBlur = 30 * tl.glow;
+        roundRect(x, y, s2, s2, r);
+        ctx.strokeStyle = pal.glow;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 干扰闪：暖红色（与点的正确颜色区分）
+      if (tl.distract > 0.02) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(255,124,92,0.6)';
+        ctx.shadowBlur = 22 * tl.distract;
+        roundRect(x, y, s2, s2, r);
+        ctx.fillStyle = 'rgba(255,124,92,' + (0.28 * tl.distract).toFixed(3) + ')';
         ctx.fill();
         ctx.restore();
-      } else {
-        roundRect(x, y, s2, s2, r);
-        ctx.fillStyle = COL.tileFill;
-        ctx.fill();
-
-        // 轻微立体感：上亮下暗
-        const bevel = ctx.createLinearGradient(x, y, x, y + s2);
-        bevel.addColorStop(0, 'rgba(255,255,255,0.07)');
-        bevel.addColorStop(0.55, 'rgba(255,255,255,0.015)');
-        bevel.addColorStop(1, 'rgba(0,0,0,0.14)');
-        roundRect(x, y, s2, s2, r);
-        ctx.fillStyle = bevel;
-        ctx.fill();
 
         roundRect(x, y, s2, s2, r);
-        ctx.strokeStyle = COL.tileStroke;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-
-        // 干扰闪：暖红色，和玩家正确点击的青色明显区分（避免被当成提示）
-        if (tl.distract > 0.02) {
-          ctx.save();
-          ctx.shadowColor = 'rgba(255,124,92,0.6)';
-          ctx.shadowBlur = 22 * tl.distract;
-          roundRect(x, y, s2, s2, r);
-          ctx.fillStyle = 'rgba(255,124,92,' + (0.28 * tl.distract).toFixed(3) + ')';
-          ctx.fill();
-          ctx.restore();
-
-          roundRect(x, y, s2, s2, r);
-          ctx.strokeStyle = 'rgba(255,146,116,' + (0.6 * tl.distract).toFixed(3) + ')';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-        }
-      }
-
-      // 高光边
-      if (tl.glow > 0.02) {
-        roundRect(x, y, s2, s2, r);
-        ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 * tl.glow).toFixed(3) + ')';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(214,90,50,' + (0.6 * tl.distract).toFixed(3) + ')';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       }
+
       ctx.restore();
     });
   }
@@ -1632,24 +1652,24 @@
 
     ctx.globalAlpha = a;
     roundRect(bx, by, bw, bh, 14);
-    ctx.fillStyle = 'rgba(10,16,24,0.94)';
+    ctx.fillStyle = 'rgba(255,255,255,0.97)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,146,116,0.6)';
+    ctx.strokeStyle = 'rgba(214,90,50,0.6)';
     ctx.lineWidth = 1.3;
     ctx.stroke();
 
     if (hasSub) {
-      text(state.bannerText, W / 2, by + 27, 15, '#ffc9a8', 'center', '700');
-      text(state.bannerSub, W / 2, by + 54, 12, '#c7d2e2', 'center', '500');
+      text(state.bannerText, W / 2, by + 27, 15, '#C2571E', 'center', '700');
+      text(state.bannerSub, W / 2, by + 54, 12, '#8A6A48', 'center', '500');
     } else {
-      text(state.bannerText, W / 2, by + bh / 2, 15, '#ffc9a8', 'center', '700');
+      text(state.bannerText, W / 2, by + bh / 2, 15, '#C2571E', 'center', '700');
     }
     ctx.globalAlpha = 1;
   }
 
   /* ---------------- 复活面板 ---------------- */
   function drawAdOffer() {
-    ctx.fillStyle = 'rgba(5,8,12,0.93)';
+    ctx.fillStyle = 'rgba(255,246,235,0.95)';
     ctx.fillRect(0, 0, W, H);
 
     const adOk = canUseAdRevive();
@@ -1704,9 +1724,9 @@
     } else {
       // 浏览器环境没有开放数据域
       roundRect(rankX, rankY, rankW, rankH, 14);
-      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = 'rgba(74,46,24,0.12)';
       ctx.lineWidth = 1;
       ctx.stroke();
       text('好友排行需在微信小游戏中查看', W / 2, rankY + rankH / 2, 12, COL.dim, 'center');
@@ -1724,17 +1744,17 @@
     buttons.forEach(function (b) {
       roundRect(bx, y, bw, btnH, btnH / 2);
       if (b.primary) {
-        ctx.fillStyle = 'rgba(53,224,200,0.16)';
+        ctx.fillStyle = 'rgba(255,138,61,0.16)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(53,224,200,0.55)';
+        ctx.strokeStyle = 'rgba(255,138,61,0.55)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
         text(b.label, W / 2, y + btnH / 2, 15, COL.glow, 'center', '700');
       } else {
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.strokeStyle = 'rgba(74,46,24,0.18)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        text(b.label, W / 2, y + btnH / 2, 15, b.id === 'share' ? '#ffc9a8' : COL.dim, 'center', '600');
+        text(b.label, W / 2, y + btnH / 2, 15, b.id === 'share' ? '#C2571E' : COL.dim, 'center', '600');
       }
       const rect = { x: bx, y: y, w: bw, h: btnH };
       if (b.id === 'ad') adBtns.cont = rect;
@@ -1749,20 +1769,20 @@
     const leftMs = Math.max(0, state.adEndAt - performance.now());
     const sec = Math.ceil(leftMs / 1000);
 
-    ctx.fillStyle = '#020406';
+    ctx.fillStyle = '#FFF9EF';
     ctx.fillRect(0, 0, W, H);
 
     text('广告播放中', W / 2, H * 0.40, 13, COL.dim, 'center', '600');
     text(String(sec), W / 2, H * 0.49, 60, COL.text, 'center', '700');
     text('秒后可继续', W / 2, H * 0.55, 13, COL.dim, 'center');
-    text('原型为模拟广告 · 真机接入微信激励视频', W / 2, H * 0.66, 11, 'rgba(135,148,168,0.65)', 'center');
+    text('原型为模拟广告 · 真机接入微信激励视频', W / 2, H * 0.66, 11, 'rgba(160,122,87,0.65)', 'center');
 
     const bw = W - 120;
     const bx = 60;
     const by = H * 0.60;
     const p = 1 - leftMs / AD_MOCK_MS;
     roundRect(bx, by, bw, 4, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillStyle = 'rgba(74,46,24,0.14)';
     ctx.fill();
     roundRect(bx, by, Math.max(2, bw * p), 4, 2);
     ctx.fillStyle = COL.glow;
@@ -1786,9 +1806,9 @@
     const cx = (W - cardW) / 2;
     const cy = H * 0.34;
     roundRect(cx, cy, cardW, cardH, 16);
-    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.fillStyle = 'rgba(255,255,255,0.80)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.strokeStyle = 'rgba(74,46,24,0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -1822,7 +1842,7 @@
     const barW = cardW - 52;
     const p = Math.max(0, Math.min(1, lvInfo.into / lvInfo.need));
     roundRect(cx + 26, barY, barW, 5, 3);
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillStyle = 'rgba(74,46,24,0.12)';
     ctx.fill();
     roundRect(cx + 26, barY, Math.max(4, barW * p), 5, 3);
     ctx.fillStyle = COL.glow;
@@ -1837,9 +1857,9 @@
     [[bgmBtn, '音乐', bgmOn], [sfxBtn, '音效', sfxOn]].forEach(function (it) {
       const r = it[0];
       roundRect(r.x, r.y, r.w, r.h, 16);
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
       ctx.fill();
-      ctx.strokeStyle = it[2] ? 'rgba(53,224,200,0.35)' : 'rgba(255,255,255,0.12)';
+      ctx.strokeStyle = it[2] ? 'rgba(255,138,61,0.35)' : 'rgba(74,46,24,0.18)';
       ctx.lineWidth = 1;
       ctx.stroke();
       text(it[1] + ' ' + (it[2] ? '开' : '关'), r.x + r.w / 2, r.y + r.h / 2,
@@ -1855,14 +1875,14 @@
 
     // 经典模式（主按钮）
     ctx.save();
-    ctx.shadowColor = 'rgba(53,224,200,0.45)';
+    ctx.shadowColor = 'rgba(255,138,61,0.45)';
     ctx.shadowBlur = 18;
     roundRect(bx, by, bw, bh, 30);
-    ctx.fillStyle = 'rgba(53,224,200,0.2)';
+    ctx.fillStyle = 'rgba(255,138,61,0.2)';
     ctx.fill();
     ctx.restore();
     roundRect(bx, by, bw, bh, 30);
-    ctx.strokeStyle = 'rgba(53,224,200,0.7)';
+    ctx.strokeStyle = 'rgba(255,138,61,0.7)';
     ctx.lineWidth = 1.6;
     ctx.stroke();
     text('经典模式', bx + bw / 2, by + bh / 2, 18, COL.glow, 'center', '700');
@@ -1871,12 +1891,12 @@
     // 无尽模式
     const ex = bx + bw + gap;
     roundRect(ex, by, bw, bh, 30);
-    ctx.fillStyle = 'rgba(255,201,168,0.12)';
+    ctx.fillStyle = 'rgba(230,150,90,0.12)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,201,168,0.55)';
+    ctx.strokeStyle = 'rgba(230,150,90,0.55)';
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    text('无尽模式', ex + bw / 2, by + bh / 2, 18, '#ffc9a8', 'center', '700');
+    text('无尽模式', ex + bw / 2, by + bh / 2, 18, '#C2571E', 'center', '700');
     endlessBtn = { x: ex, y: by, w: bw, h: bh };
 
     // 第二排：成就（所有平台）+ 好友排行（仅微信小游戏有开放数据域）
@@ -1886,9 +1906,9 @@
     const rx = (W - totalW) / 2;
     const drawMini = function (r, label, color) {
       roundRect(r.x, r.y, r.w, r.h, r.h / 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.strokeStyle = 'rgba(74,46,24,0.18)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
       text(label, r.x + r.w / 2, r.y + r.h / 2, 13, color || COL.dim, 'center', '600');
@@ -1897,20 +1917,20 @@
     if (odc) {
       const half = (totalW - 10) / 2;
       achBtn = { x: rx, y: rowY, w: half, h: rowH2 };
-      drawMini(achBtn, achLabel, '#ffd76a');
+      drawMini(achBtn, achLabel, '#D98A0B');
       boardBtn = { x: rx + half + 10, y: rowY, w: half, h: rowH2 };
       drawMini(boardBtn, '好友排行', COL.dim);
     } else {
       boardBtn = null;
       const aw = Math.min(W - 120, 200);
       achBtn = { x: (W - aw) / 2, y: rowY, w: aw, h: rowH2 };
-      drawMini(achBtn, achLabel, '#ffd76a');
+      drawMini(achBtn, achLabel, '#D98A0B');
     }
   }
 
   /** 成就弹层：列出 8 个成就，已达成高亮 */
   function drawAchievementsOverlay() {
-    ctx.fillStyle = 'rgba(4,7,11,0.88)';
+    ctx.fillStyle = 'rgba(255,246,235,0.93)';
     ctx.fillRect(0, 0, W, H);
 
     const pw = Math.min(W - 40, 340);
@@ -1922,30 +1942,30 @@
     if (py < HUD_Y - 26) py = HUD_Y - 26;
 
     roundRect(px, py, pw, ph, 16);
-    ctx.fillStyle = '#0b121c';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,201,168,0.22)';
+    ctx.strokeStyle = 'rgba(230,150,90,0.22)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    text('成就', W / 2, py + 28, 19, '#ffc9a8', 'center', '700');
+    text('成就', W / 2, py + 28, 19, '#C2571E', 'center', '700');
     text('已达成 ' + achCount() + ' / ' + ACHIEVEMENTS.length, W / 2, py + 52, 11, COL.dim, 'center');
 
     ACHIEVEMENTS.forEach(function (a, i) {
       const y = py + headH + i * rowH;
       const got = !!(save.achievements && save.achievements[a.id]);
-      ctx.fillStyle = got ? 'rgba(255,215,106,0.10)' : 'rgba(255,255,255,0.03)';
+      ctx.fillStyle = got ? 'rgba(255,215,106,0.10)' : 'rgba(255,255,255,0.65)';
       roundRect(px + 14, y, pw - 28, rowH - 8, 10);
       ctx.fill();
 
-      ctx.fillStyle = got ? '#ffd76a' : 'rgba(135,148,168,0.55)';
+      ctx.fillStyle = got ? '#D98A0B' : 'rgba(160,122,87,0.55)';
       ctx.font = '700 14px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(got ? '✓' : '·', px + 34, y + (rowH - 8) / 2);
 
-      text(a.name, px + 54, y + 14, 13, got ? '#ffe3a1' : COL.dim, 'left', '600');
-      text(a.desc, px + 54, y + 30, 11, got ? '#b9c3d3' : 'rgba(135,148,168,0.6)', 'left');
+      text(a.name, px + 54, y + 14, 13, got ? '#C2820A' : COL.dim, 'left', '600');
+      text(a.desc, px + 54, y + 30, 11, got ? '#8A6A48' : 'rgba(160,122,87,0.6)', 'left');
     });
 
     text('轻触任意位置关闭', W / 2, Math.min(H - 40 - SAFE_BOTTOM, py + ph + 24), 12, COL.dim, 'center');
@@ -1953,7 +1973,7 @@
 
   /** 好友排行榜弹层：经典 / 无尽两个模式各自一份排行，顶部可切换 */
   function drawBoardOverlay() {
-    ctx.fillStyle = 'rgba(4,7,11,0.86)';
+    ctx.fillStyle = 'rgba(255,246,235,0.92)';
     ctx.fillRect(0, 0, W, H);
 
     const bw = Math.min(W - 48, 320);
@@ -1973,9 +1993,9 @@
       const r = it[0];
       const active = boardMode === it[1];
       roundRect(r.x, r.y, r.w, r.h, tabH / 2);
-      ctx.fillStyle = active ? 'rgba(53,224,200,0.18)' : 'rgba(255,255,255,0.05)';
+      ctx.fillStyle = active ? 'rgba(255,138,61,0.18)' : 'rgba(255,255,255,0.82)';
       ctx.fill();
-      ctx.strokeStyle = active ? 'rgba(53,224,200,0.6)' : 'rgba(255,255,255,0.15)';
+      ctx.strokeStyle = active ? 'rgba(255,138,61,0.6)' : 'rgba(74,46,24,0.18)';
       ctx.lineWidth = active ? 1.4 : 1;
       ctx.stroke();
       text(it[2], r.x + r.w / 2, r.y + r.h / 2, 14, active ? COL.glow : COL.dim, 'center', '600');
@@ -2044,7 +2064,7 @@
       const parts = [];
       if (s.adUsed > 0) parts.push('广告 ' + s.adUsed + ' 次');
       if (s.shareUsed > 0) parts.push('分享 ' + s.shareUsed + ' 次');
-      text('本局复活：' + parts.join(' · '), W / 2, H * 0.705, 12, 'rgba(135,148,168,0.7)', 'center');
+      text('本局复活：' + parts.join(' · '), W / 2, H * 0.705, 12, 'rgba(160,122,87,0.7)', 'center');
     }
 
     // 结算页按钮：好友排行（仅微信有开放数据域）+ 分享成绩
@@ -2058,20 +2078,20 @@
 
       // 好友排行
       roundRect(rowX, rowY, half, rowH, rowH / 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,201,168,0.4)';
+      ctx.strokeStyle = 'rgba(230,150,90,0.4)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text('好友排行', rowX + half / 2, rowY + rowH / 2, 14, '#ffc9a8', 'center', '700');
+      text('好友排行', rowX + half / 2, rowY + rowH / 2, 14, '#C2571E', 'center', '700');
       overBoardBtn = { x: rowX, y: rowY, w: half, h: rowH };
 
       // 分享成绩
       const sx = rowX + half + 10;
       roundRect(sx, rowY, half, rowH, rowH / 2);
-      ctx.fillStyle = 'rgba(53,224,200,0.10)';
+      ctx.fillStyle = 'rgba(255,138,61,0.10)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(53,224,200,0.45)';
+      ctx.strokeStyle = 'rgba(255,138,61,0.45)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
       text('分享成绩', sx + half / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700');
@@ -2081,9 +2101,9 @@
       const sw = Math.min(W - 120, 210);
       const sx = (W - sw) / 2;
       roundRect(sx, rowY, sw, rowH, rowH / 2);
-      ctx.fillStyle = 'rgba(53,224,200,0.10)';
+      ctx.fillStyle = 'rgba(255,138,61,0.10)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(53,224,200,0.45)';
+      ctx.strokeStyle = 'rgba(255,138,61,0.45)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
       text('分享成绩', W / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700');
@@ -2093,9 +2113,9 @@
     const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 340);
     ctx.globalAlpha = pulse;
     roundRect(W / 2 - 92, H - 116 - SAFE_BOTTOM, 184, 46, 23);
-    ctx.fillStyle = 'rgba(53,224,200,0.14)';
+    ctx.fillStyle = 'rgba(255,138,61,0.14)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(53,224,200,0.5)';
+    ctx.strokeStyle = 'rgba(255,138,61,0.5)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
     text('再来一局', W / 2, H - 93 - SAFE_BOTTOM, 16, COL.glow, 'center', '700');
@@ -2135,9 +2155,9 @@
     const by = H * 0.56;
 
     roundRect(bx, by, bw, bh, 26);
-    ctx.fillStyle = 'rgba(53,224,200,0.16)';
+    ctx.fillStyle = 'rgba(255,138,61,0.16)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(53,224,200,0.55)';
+    ctx.strokeStyle = 'rgba(255,138,61,0.55)';
     ctx.lineWidth = 1.4;
     ctx.stroke();
     text('开始挑战', W / 2, by + bh / 2, 16, COL.glow, 'center', '700');
@@ -2147,7 +2167,7 @@
     const hw = bw * 0.7;
     const hx = (W - hw) / 2;
     roundRect(hx, hy, hw, 40, 20);
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.strokeStyle = 'rgba(74,46,24,0.18)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
     text('返回首页', W / 2, hy + 20, 14, COL.dim, 'center', '600');
@@ -2156,9 +2176,9 @@
     // 分享成绩（庆祝页也加）
     const sy = hy + 40 + 14;
     roundRect(hx, sy, hw, 40, 20);
-    ctx.fillStyle = 'rgba(53,224,200,0.10)';
+    ctx.fillStyle = 'rgba(255,138,61,0.10)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(53,224,200,0.45)';
+    ctx.strokeStyle = 'rgba(255,138,61,0.45)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
     text('分享成绩', W / 2, sy + 20, 14, COL.glow, 'center', '600');
