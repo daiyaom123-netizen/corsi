@@ -374,13 +374,20 @@
   // 每个方块轻微的倾斜角度（弧度）和大小差异，看起来像手工散落摆放
   const TILE_ROT = [-0.12, 0.07, -0.05, 0.09, -0.10, 0.05, -0.09, 0.14, -0.03];
   const TILE_SIZE_K = [1.0, 1.06, 0.95, 1.03, 0.97, 1.05, 0.94, 1.02, 0.99];
-  // 果冻软糖配色：每颗糖一种颜色（青、橙、粉、紫、黄循环）
+  // 果冻软糖配色：
+  //   平时是低饱和的马卡龙色（不抢眼），点亮时切到高饱和的 lit 色 + 白边 + 光晕，
+  //   这样亮起的那一颗一眼就能分辨出来。
   const CANDY = [
-    { c1: '#B9F7EC', c2: '#5CE4CE', c3: '#26C4AD', edge: '#0F9382', glow: '#3FDCC5', glowSoft: 'rgba(60,225,200,0.8)' },
-    { c1: '#FFE0BF', c2: '#FFB57C', c3: '#F58D4C', edge: '#C96A2E', glow: '#FFAC6E', glowSoft: 'rgba(255,160,90,0.8)' },
-    { c1: '#FFD6E0', c2: '#FF9AB3', c3: '#EF7C9A', edge: '#C2506F', glow: '#FF8AA5', glowSoft: 'rgba(255,140,170,0.8)' },
-    { c1: '#E8E0FF', c2: '#C0AAFF', c3: '#9B80F0', edge: '#6F52C4', glow: '#B79CFF', glowSoft: 'rgba(160,130,255,0.8)' },
-    { c1: '#FFF2C8', c2: '#FFDA82', c3: '#F2C058', edge: '#C9972E', glow: '#FFD66B', glowSoft: 'rgba(255,210,100,0.8)' }
+    { c1: '#E4FAF4', c2: '#C2EFE5', c3: '#A4E2D3', edge: '#7CC8B7',
+      lit1: '#9FF5E5', lit2: '#3FDCC5', lit3: '#16B79F', glow: '#16B79F', glowSoft: 'rgba(40,215,190,0.85)' },
+    { c1: '#FFF2E3', c2: '#FFE1C2', c3: '#FFCFA2', edge: '#DFAA77',
+      lit1: '#FFD9B8', lit2: '#FFAC6E', lit3: '#F58B48', glow: '#F58B48', glowSoft: 'rgba(255,150,80,0.85)' },
+    { c1: '#FFEDF1', c2: '#FFD6DF', c3: '#FBBFCD', edge: '#D89AA9',
+      lit1: '#FFC6D3', lit2: '#FF8AA5', lit3: '#F06A89', glow: '#F06A89', glowSoft: 'rgba(255,130,160,0.85)' },
+    { c1: '#F2EDFF', c2: '#DED3FB', c3: '#C9B8F3', edge: '#9D8AC9',
+      lit1: '#E0D4FF', lit2: '#B79CFF', lit3: '#8D6BE8', glow: '#8D6BE8', glowSoft: 'rgba(150,115,255,0.85)' },
+    { c1: '#FFF8DC', c2: '#FFECB8', c3: '#F8DC8E', edge: '#D2B25A',
+      lit1: '#FFF0C0', lit2: '#FFD66B', lit3: '#F0BC3E', glow: '#F0BC3E', glowSoft: 'rgba(255,200,80,0.85)' }
   ];
 
   function computeLayout() {
@@ -1532,7 +1539,7 @@
   function drawBoard(interactive) {
     tiles.forEach(function (tl) {
       const now = performance.now();
-      let scale = 1 + tl.glow * 0.10 + tl.press * 0.06;
+      let scale = 1 + tl.glow * 0.15 + tl.press * 0.06;
       if (tl.popAt) {
         const p = Math.min(1, (now - tl.popAt) / 260);
         scale += (1 - p) * (1 - p) * 0.20;      // 点亮瞬间弹一下，然后收回
@@ -1549,6 +1556,21 @@
       ctx.translate(tl.x, tl.y);
       ctx.rotate((tl.rot || 0) + Math.sin(now / 1100 + (tl.phaseX || 0)) * 0.015);
       ctx.translate(-tl.x, -tl.y);
+
+      // 点亮：先在后面铺一层彩色光晕，亮起来更明显
+      if (tl.glow > 0.02) {
+        const gl0 = Math.min(1, tl.glow);
+        const halo = ctx.createRadialGradient(tl.x, tl.y, s2 * 0.35, tl.x, tl.y, s2 * 1.35);
+        halo.addColorStop(0, pal.glowSoft);
+        halo.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.save();
+        ctx.globalAlpha = 0.9 * gl0;
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(tl.x, tl.y, s2 * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       // 糖体底部厚边（果冻的"厚度"）
       roundRect(x, y + edgeH, s2, s2, r);
@@ -1581,18 +1603,38 @@
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // 点亮：提亮 + 该方块自己的颜色光晕
+      // 点亮：切到高饱和糖色 + 白色描边 + 大光晕
       if (tl.glow > 0.02) {
+        const gl = Math.min(1, tl.glow);
+        const lg = ctx.createLinearGradient(0, y, 0, y + s2);
+        lg.addColorStop(0, pal.lit1);
+        lg.addColorStop(0.55, pal.lit2);
+        lg.addColorStop(1, pal.lit3);
+        ctx.save();
+        ctx.globalAlpha = gl;
         roundRect(x, y, s2, s2, r);
-        ctx.fillStyle = 'rgba(255,255,255,' + (0.24 * tl.glow).toFixed(3) + ')';
+        ctx.fillStyle = lg;
         ctx.fill();
+        ctx.restore();
+
+        // 左上高光也再亮一点
+        ctx.save();
+        ctx.globalAlpha = 0.5 * gl;
+        ctx.translate(x + s2 * 0.32, y + s2 * 0.22);
+        ctx.rotate(-0.4);
+        ctx.scale(1, 0.52);
+        ctx.beginPath();
+        ctx.arc(0, 0, s2 * 0.19, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.restore();
 
         ctx.save();
         ctx.shadowColor = pal.glowSoft;
-        ctx.shadowBlur = 30 * tl.glow;
+        ctx.shadowBlur = 38 * gl;
         roundRect(x, y, s2, s2, r);
-        ctx.strokeStyle = pal.glow;
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.95 * gl).toFixed(3) + ')';
+        ctx.lineWidth = 3.4;
         ctx.stroke();
         ctx.restore();
       }
