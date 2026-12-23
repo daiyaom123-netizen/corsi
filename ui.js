@@ -336,6 +336,40 @@
     gold: '#E39A10'
   };
 
+  /* ---------------- 美术资源（SenseNova 生成） ---------------- */
+  const artCache = {};
+  function loadArt(name) {
+    if (artCache[name]) return artCache[name];
+    let img = null;
+    try {
+      if (hasWx && typeof wx.createImage === 'function') img = wx.createImage();
+      else if (typeof Image !== 'undefined') img = new Image();
+    } catch (e) { img = null; }
+    if (!img) return null;
+    img.__ready = false;
+    img.onload = function () { img.__ready = true; };
+    try { img.src = 'art/' + name; } catch (e) { /* 忽略 */ }
+    artCache[name] = img;
+    return img;
+  }
+
+  function artReady(img) {
+    return !!img && img.__ready;
+  }
+
+  /** 以 cover 方式把图片铺满给定矩形（居中裁切） */
+  function drawCover(img, x, y, w, h) {
+    const iw = img.width || img.naturalWidth || 0;
+    const ih = img.height || img.naturalHeight || 0;
+    if (!iw || !ih) return;
+    const s = Math.max(w / iw, h / ih);
+    const sw = w / s;
+    const sh = h / s;
+    try {
+      ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+    } catch (e) { /* 忽略 */ }
+  }
+
   /* ---------------- 画布尺寸 ---------------- */
   let W = 0, H = 0, DPR = 1;
 
@@ -1449,12 +1483,17 @@
       if (state.phase === 'over' || state.phase === 'celebrate') prepareShareCard();
     }
 
-    // 背景
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, COL.bgTop);
-    g.addColorStop(1, COL.bgBottom);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    // 背景（有美术背景图就用图，加载失败退回渐变）
+    const bgArt = loadArt('bg.jpg');
+    if (artReady(bgArt)) {
+      drawCover(bgArt, 0, 0, W, H);
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, COL.bgTop);
+      g.addColorStop(1, COL.bgBottom);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
 
     // 方块衰减
     tiles.forEach(function (tl) {
@@ -1962,6 +2001,20 @@
       const aw = Math.min(W - 120, 200);
       achBtn = { x: (W - aw) / 2, y: rowY, w: aw, h: rowH2 };
       drawMini(achBtn, achLabel, '#E39A10');
+    }
+
+    // 吉祥物：放在底部空白处（空间不够就不画）
+    const mas = loadArt('mascot.png');
+    if (artReady(mas)) {
+      const availBottom = H - SAFE_BOTTOM - 12 - (rowY + rowH2);
+      if (availBottom > 70) {
+        const mh = Math.min(96, availBottom - 18);
+        const mw = mh * ((mas.width || 300) / (mas.height || 287));
+        const bob = Math.sin(performance.now() / 900) * 2.5;
+        const mx = (W - mw) / 2;
+        const my = rowY + rowH2 + (availBottom - mh) / 2 + bob;
+        try { ctx.drawImage(mas, mx, my, mw, mh); } catch (e) { /* 忽略 */ }
+      }
     }
   }
 
