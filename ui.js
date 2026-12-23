@@ -20,16 +20,29 @@
   /* ---------------- 平台能力（微信小游戏 / 浏览器） ---------------- */
   const hasWx = typeof wx !== 'undefined' && wx;
 
-  /* ---------------- 字体：标题用站酷快乐体（OFL），正文用系统字体 ---------------- */
+  /* ---------------- 字体（均为 SIL OFL 1.1，可商用） ----------------
+   * 正文/系统：PingFang SC 等系统字体
+   * title  ：站酷快乐体（其它页面的中文标题/按钮）
+   * display：975 圆体 Bold（封面大标题、段位名，压重心）
+   * hand   ：小赖字体 Regular（封面正文/标签/提示/按钮，手写圆润）
+   * num    ：Fredoka SemiBold（数字）
+   * ------------------------------------------------------------------ */
   const FONT_BODY = '-apple-system, "PingFang SC", "Microsoft YaHei", "HarmonyOS Sans SC", "Noto Sans SC", "Segoe UI", sans-serif';
   let FONT_TITLE = '"CorsiTitle", ' + FONT_BODY;
-  (function initTitleFont() {
-    try {
-      if (hasWx && typeof wx.loadFont === 'function') {
-        const f = wx.loadFont('art/title.ttf');
-        if (f) FONT_TITLE = '"' + f + '", ' + FONT_BODY;
-      }
-    } catch (e) { /* 加载失败就退回系统字体 */ }
+  let FONT_DISPLAY = '"CorsiDisplay", ' + FONT_BODY;
+  let FONT_HAND = '"CorsiHand", ' + FONT_BODY;
+  let FONT_NUM = '"CorsiNum", ' + FONT_BODY;
+  (function initFonts() {
+    function wxFont(path) {
+      try {
+        if (hasWx && typeof wx.loadFont === 'function') return wx.loadFont(path);
+      } catch (e) { /* 忽略，退回系统字体 */ }
+      return null;
+    }
+    const a = wxFont('art/title.ttf');   if (a) FONT_TITLE = '"' + a + '", ' + FONT_BODY;
+    const b = wxFont('art/display.ttf'); if (b) FONT_DISPLAY = '"' + b + '", ' + FONT_BODY;
+    const c = wxFont('art/hand.ttf');    if (c) FONT_HAND = '"' + c + '", ' + FONT_BODY;
+    const d = wxFont('art/num.ttf');     if (d) FONT_NUM = '"' + d + '", ' + FONT_BODY;
   })();
 
   /* ---------------- 安全区 / 胶囊按钮（由 wx-shim 提供） ---------------- */
@@ -1439,25 +1452,43 @@
     ctx.closePath();
   }
 
-  function setFont(size, weight, useTitle) {
-    if (useTitle) {
-      ctx.font = size + 'px ' + FONT_TITLE;
-      return;
-    }
+  function setFont(size, weight, role) {
+    if (role === 'title') { ctx.font = size + 'px ' + FONT_TITLE; return; }
+    if (role === 'display') { ctx.font = size + 'px ' + FONT_DISPLAY; return; }
+    if (role === 'hand') { ctx.font = size + 'px ' + FONT_HAND; return; }
+    if (role === 'num') { ctx.font = '600 ' + size + 'px ' + FONT_NUM; return; }
     ctx.font = (weight || '500') + ' ' + size + 'px ' + FONT_BODY;
   }
 
-  function measure(str, size, weight, useTitle) {
-    setFont(size, weight, useTitle);
+  function measure(str, size, weight, role) {
+    setFont(size, weight, role);
     return ctx.measureText(str).width;
   }
 
-  function text(str, x, y, size, color, align, weight, useTitle) {
-    setFont(size, weight, useTitle);
+  function text(str, x, y, size, color, align, weight, role) {
+    setFont(size, weight, role);
     ctx.fillStyle = color;
     ctx.textAlign = align || 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(str, x, y);
+  }
+
+  /** 带字距的居中/对齐文字（Canvas 不支持 letter-spacing，这里逐字绘制） */
+  function textSpaced(str, x, y, size, color, align, weight, role, spacingEm) {
+    setFont(size, weight, role);
+    const chars = Array.from(String(str));
+    const sp = (spacingEm || 0) * size;
+    const widths = chars.map(function (ch) { return ctx.measureText(ch).width; });
+    let total = sp * Math.max(0, chars.length - 1);
+    for (let i = 0; i < widths.length; i++) total += widths[i];
+    let cx = align === 'right' ? x - total : (align === 'center' ? x - total / 2 : x);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], cx, y);
+      cx += widths[i] + sp;
+    }
   }
 
   /* ---------------- 主渲染 ---------------- */
@@ -1844,7 +1875,7 @@
         ctx.strokeStyle = 'rgba(46,150,245,0.55)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
-        text(b.label, W / 2, y + btnH / 2, 15, COL.glow, 'center', '700', true);
+        text(b.label, W / 2, y + btnH / 2, 15, COL.glow, 'center', '700', 'title');
       } else {
         ctx.strokeStyle = 'rgba(23,58,92,0.18)';
         ctx.lineWidth = 1.2;
@@ -1891,9 +1922,9 @@
 
     // 开场页标题 = 微信小游戏注册名（备案要求截图中的游戏名与当前名称一致）
     const titleStr = '记忆跨度-方块记忆';
-    const titleSize = Math.min(33, Math.floor((W - 56) / titleStr.length));
-    text(titleStr, W / 2, H * 0.24, titleSize, COL.text, 'center', '700', true);
-    text('看方块闪亮的顺序，然后照着点回去', W / 2, H * 0.30, 14, COL.dim, 'center');
+    const titleSize = Math.min(27, Math.floor((W - 56) / titleStr.length));
+    textSpaced(titleStr, W / 2, H * 0.24, titleSize, COL.text, 'center', '700', 'display', 0.01);
+    text('看方块闪亮的顺序，然后照着点回去', W / 2, H * 0.30, 14, COL.dim, 'center', '400', 'hand');
 
     // 数据卡
     const cardW = Math.min(W - 56, 344);
@@ -1912,24 +1943,24 @@
     const colA = cx + 26;
     const colB = cx + cardW / 2 + 8;
 
-    text('最高关卡', colA, labelY1, 12, COL.dim, 'left');
-    text(String(save.bestLevel), colA, valueY1, 26, COL.text, 'left', '700');
+    text('最高关卡', colA, labelY1, 12, COL.dim, 'left', '400', 'hand');
+    text(String(save.bestLevel), colA, valueY1, 26, COL.text, 'left', '600', 'num');
 
-    text('段位', colB, labelY1, 12, COL.dim, 'left');
-    text(rank.name, colB, valueY1, 26, rank.color, 'left', '700', true);
+    text('段位', colB, labelY1, 12, COL.dim, 'left', '400', 'hand');
+    text(rank.name, colB, valueY1, 26, rank.color, 'left', '700', 'display');
 
-    text('等级', colA, labelY2, 12, COL.dim, 'left');
-    text('Lv.' + lvInfo.level, colA, valueY2, 22, COL.text, 'left', '700');
+    text('等级', colA, labelY2, 12, COL.dim, 'left', '400', 'hand');
+    text('Lv.' + lvInfo.level, colA, valueY2, 22, COL.text, 'left', '600', 'num');
 
-    text('经验', colB, labelY2, 12, COL.dim, 'left');
-    text(lvInfo.into + ' / ' + lvInfo.need, colB, valueY2, 22, COL.text, 'left', '600');
+    text('经验', colB, labelY2, 12, COL.dim, 'left', '400', 'hand');
+    text(lvInfo.into + ' / ' + lvInfo.need, colB, valueY2, 22, COL.text, 'left', '600', 'num');
 
     // 下一段位提示
     if (rank.next) {
       text('距离「' + rank.next.name + '」还需 ' + Math.max(0, rank.next.min - save.bestLevel) + ' 关',
-        W / 2, cy + cardH + 30, 13, COL.dim, 'center');
+        W / 2, cy + cardH + 30, 13, COL.dim, 'center', '400', 'hand');
     } else {
-      text('已达最高段位', W / 2, cy + cardH + 30, 13, COL.gold, 'center');
+      text('已达最高段位', W / 2, cy + cardH + 30, 13, COL.gold, 'center', '400', 'hand');
     }
 
     // 进度条
@@ -1958,7 +1989,7 @@
       ctx.lineWidth = 1;
       ctx.stroke();
       text(it[1] + ' ' + (it[2] ? '开' : '关'), r.x + r.w / 2, r.y + r.h / 2,
-        12, it[2] ? COL.glow : COL.dim, 'center', '600');
+        13, it[2] ? COL.glow : COL.dim, 'center', '400', 'hand');
     });
 
     // 两个入口：经典模式（主线 20 关）/ 无尽模式 —— 放在数据卡正下方，放大、提亮
@@ -1976,7 +2007,7 @@
     ctx.fillStyle = '#2E96F5';
     ctx.fill();
     ctx.restore();
-    text('经典模式', bx + bw / 2, by + bh / 2, 18, '#FFFFFF', 'center', '700', true);
+    textSpaced('经典模式', bx + bw / 2, by + bh / 2, 17, '#FFFFFF', 'center', '400', 'hand', 0.03);
     startBtn = { x: bx, y: by, w: bw, h: bh };
 
     // 无尽模式（描边）
@@ -1987,7 +2018,7 @@
     ctx.strokeStyle = '#A9CCF0';
     ctx.lineWidth = 1.6;
     ctx.stroke();
-    text('无尽模式', ex + bw / 2, by + bh / 2, 18, '#2C7BCC', 'center', '700', true);
+    textSpaced('无尽模式', ex + bw / 2, by + bh / 2, 17, '#2C7BCC', 'center', '400', 'hand', 0.03);
     endlessBtn = { x: ex, y: by, w: bw, h: bh };
 
     // 第二排：成就（所有平台）+ 好友排行（仅微信小游戏有开放数据域）
@@ -2002,7 +2033,7 @@
       ctx.strokeStyle = 'rgba(23,58,92,0.18)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text(label, r.x + r.w / 2, r.y + r.h / 2, 13, color || COL.dim, 'center', '600');
+      text(label, r.x + r.w / 2, r.y + r.h / 2, 14, color || COL.dim, 'center', '400', 'hand');
     };
     const achLabel = '成就 ' + achCount() + '/' + ACHIEVEMENTS.length;
     if (odc) {
@@ -2053,7 +2084,7 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    text('成就', W / 2, py + 28, 19, '#2C7BCC', 'center', '700', true);
+    text('成就', W / 2, py + 28, 19, '#2C7BCC', 'center', '700', 'title');
     text('已达成 ' + achCount() + ' / ' + ACHIEVEMENTS.length, W / 2, py + 52, 11, COL.dim, 'center');
 
     ACHIEVEMENTS.forEach(function (a, i) {
@@ -2125,7 +2156,7 @@
 
     const rank = C.rankFor(save.bestLevel);
     text(s.endless ? '无尽模式 · 本局结束' : '本局结束',
-      W / 2, H * 0.15, 16, COL.dim, 'center', '600', true);
+      W / 2, H * 0.15, 16, COL.dim, 'center', '600', 'title');
 
     // 主成绩：闯到第 N 关（数字和单位同行居中）
     const numStr = String(num(s.cleared));
@@ -2188,7 +2219,7 @@
       ctx.strokeStyle = 'rgba(46,150,245,0.4)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text('好友排行', rowX + half / 2, rowY + rowH / 2, 14, '#2C7BCC', 'center', '700', true);
+      text('好友排行', rowX + half / 2, rowY + rowH / 2, 14, '#2C7BCC', 'center', '700', 'title');
       overBoardBtn = { x: rowX, y: rowY, w: half, h: rowH };
 
       // 分享成绩
@@ -2199,7 +2230,7 @@
       ctx.strokeStyle = 'rgba(46,150,245,0.45)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text('分享成绩', sx + half / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700', true);
+      text('分享成绩', sx + half / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700', 'title');
       overShareBtn = { x: sx, y: rowY, w: half, h: rowH };
     } else {
       overBoardBtn = null;
@@ -2211,7 +2242,7 @@
       ctx.strokeStyle = 'rgba(46,150,245,0.45)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      text('分享成绩', W / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700', true);
+      text('分享成绩', W / 2, rowY + rowH / 2, 14, COL.glow, 'center', '700', 'title');
       overShareBtn = { x: sx, y: rowY, w: sw, h: rowH };
     }
 
@@ -2223,7 +2254,7 @@
     ctx.strokeStyle = 'rgba(46,150,245,0.5)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    text('再来一局', W / 2, H - 93 - SAFE_BOTTOM, 16, COL.glow, 'center', '700', true);
+    text('再来一局', W / 2, H - 93 - SAFE_BOTTOM, 16, COL.glow, 'center', '700', 'title');
     ctx.globalAlpha = 1;
 
     homeBtn = { x: W / 2 - 70, y: H - 62 - SAFE_BOTTOM, w: 140, h: 34 };
@@ -2239,7 +2270,7 @@
     const num = function (v) { return Math.round(v * rollE); };
 
     text('记忆跨度-方块记忆', W / 2, H * 0.14, 12, COL.dim, 'center');
-    text('记忆长度远超常人', W / 2, H * 0.24, 30, COL.text, 'center', '700', true);
+    text('记忆长度远超常人', W / 2, H * 0.24, 30, COL.text, 'center', '700', 'title');
     text('建议挑战无尽模式', W / 2, H * 0.30, 14, COL.dim, 'center');
 
     const rows = [
@@ -2265,7 +2296,7 @@
     ctx.strokeStyle = 'rgba(46,150,245,0.55)';
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    text('开始挑战', W / 2, by + bh / 2, 16, COL.glow, 'center', '700', true);
+    text('开始挑战', W / 2, by + bh / 2, 16, COL.glow, 'center', '700', 'title');
     celebrateBtns.endless = { x: bx, y: by, w: bw, h: bh };
 
     const hy = by + bh + 18;
@@ -2286,7 +2317,7 @@
     ctx.strokeStyle = 'rgba(46,150,245,0.45)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    text('分享成绩', W / 2, sy + 20, 14, COL.glow, 'center', '600', true);
+    text('分享成绩', W / 2, sy + 20, 14, COL.glow, 'center', '600', 'title');
     celebrateBtns.share = { x: hx, y: sy, w: hw, h: 40 };
   }
 
