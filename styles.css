@@ -1,3 +1,9 @@
+@font-face {
+  font-family: 'CorsiTitle';
+  src: url('art/title.ttf') format('truetype');
+  font-display: swap;
+}
+
 html, body {
   margin: 0;
   padding: 0;
