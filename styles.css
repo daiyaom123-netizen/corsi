@@ -28,3 +28,20 @@ canvas {
   border-radius: 20px;
   box-shadow: 0 12px 48px rgba(40, 90, 150, 0.22);
 }
+
+@font-face {
+  font-family: 'CorsiDisplay';
+  src: url('art/display.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'CorsiHand';
+  src: url('art/hand.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'CorsiNum';
+  src: url('art/num.ttf') format('truetype');
+  font-weight: 600;
+  font-display: swap;
+}
