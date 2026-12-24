@@ -2007,7 +2007,7 @@
     ctx.fillStyle = '#2E96F5';
     ctx.fill();
     ctx.restore();
-    textSpaced('经典模式', bx + bw / 2, by + bh / 2, 17, '#FFFFFF', 'center', '400', 'hand', 0.03);
+    textSpaced('经典模式', bx + bw / 2, by + bh / 2, 17, '#FFFFFF', 'center', '700', 'display', 0.03);
     startBtn = { x: bx, y: by, w: bw, h: bh };
 
     // 无尽模式（描边）
@@ -2018,7 +2018,7 @@
     ctx.strokeStyle = '#A9CCF0';
     ctx.lineWidth = 1.6;
     ctx.stroke();
-    textSpaced('无尽模式', ex + bw / 2, by + bh / 2, 17, '#2C7BCC', 'center', '400', 'hand', 0.03);
+    textSpaced('无尽模式', ex + bw / 2, by + bh / 2, 17, '#2C7BCC', 'center', '700', 'display', 0.03);
     endlessBtn = { x: ex, y: by, w: bw, h: bh };
 
     // 第二排：成就（所有平台）+ 好友排行（仅微信小游戏有开放数据域）
